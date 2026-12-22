@@ -81,12 +81,11 @@ Work directly on `main` in both repos, with no pull requests until the first rel
 - [ ] 5. Tick the task in `docs/TASKS.md` with a one-line note.
 - [ ] 6. Commit: `git add <changed files> && git commit -m "feat(area): what changed"`
 - [ ] 7. **Push to GitHub: `git push origin main`. A task is not done until it is pushed.**
-- [ ] 8. After the first push, open one draft pull request per repo. Update it after each task with what changed, test results and new environment variables.
-- [ ] 9. Continue to the next task. Stop only for something the founder alone can provide; note it in `docs/TASKS.md` and carry on with tasks that do not need it.
+- [ ] 8. Continue to the next task. Stop only for something the founder alone can provide; note it in `docs/TASKS.md` and carry on with tasks that do not need it.
 
-At the end, Claude gives the founder one test checklist (section 6), test logins for all three roles, and a list of anything not tested. The founder tests once, then merges the backend PR first and `hvac-app` second.
+At the end, Claude gives the founder one test checklist (section 6), test logins for all three roles, and a list of anything not tested. The founder tests once.
 
-**Never push straight to `main`, never commit `.env`, never force-push `main`.**
+**Never commit `.env`, never force-push `main`.**
 
 ## 4. Backend structure and data
 
