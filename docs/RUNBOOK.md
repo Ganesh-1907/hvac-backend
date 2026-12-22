@@ -2,7 +2,7 @@
 
 ## 1. Put a test version online (all possible from a phone browser)
 
-**Do the API first.** Merging hvac-app into `main` publishes the website, and it does not work without the API.
+**Do the API first.** Every push to hvac-app's `main` publishes the website, and it does not work without the API.
 
 You need accounts at Render (API and database), Vercel (website), and an email sender such as Brevo or Resend. Render's API and database plans here are paid. Check the current price before you confirm.
 

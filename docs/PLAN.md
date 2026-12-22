@@ -72,7 +72,7 @@
 
 **Mode chosen by the founder: build all tasks in one run, then test once.** Claude works in the cloud, and nothing is cloned to the founder's computer. No approval is needed between tasks.
 
-Use one branch per repo, `build/phase-1`. For each task, Claude must:
+Work directly on `main` in both repos, with no pull requests until the first release. For each task, Claude must:
 
 - [ ] 1. Read this plan and `docs/TASKS.md`, and continue from the first unticked task.
 - [ ] 2. Write the task's listed tests first. Run them and see them fail.
@@ -80,7 +80,7 @@ Use one branch per repo, `build/phase-1`. For each task, Claude must:
 - [ ] 4. Run every check: `pnpm lint && pnpm typecheck && pnpm test && pnpm build`. All must pass. Never skip or delete a failing test to get there.
 - [ ] 5. Tick the task in `docs/TASKS.md` with a one-line note.
 - [ ] 6. Commit: `git add <changed files> && git commit -m "feat(area): what changed"`
-- [ ] 7. **Push to GitHub: `git push -u origin build/phase-1`. A task is not done until it is pushed.**
+- [ ] 7. **Push to GitHub: `git push origin main`. A task is not done until it is pushed.**
 - [ ] 8. After the first push, open one draft pull request per repo. Update it after each task with what changed, test results and new environment variables.
 - [ ] 9. Continue to the next task. Stop only for something the founder alone can provide; note it in `docs/TASKS.md` and carry on with tasks that do not need it.
 
