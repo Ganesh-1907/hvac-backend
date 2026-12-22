@@ -113,7 +113,7 @@ test.each([['pending', false], ['approved', true]])('a price change left %s by a
   await a.post(`/api/admin/vendors/${v.vendorId}/suspend`).expect(200)
   await a.post(`/api/admin/bookings/${n}/reassign`).send({ vendorId: v2.vendorId }).expect(200)
   await c.get(`/api/bookings/${n}`).expect((r) => { expect(r.body.adjustment).toBeNull(); expect(r.body.repairs[0].status).toBe('withdrawn') })
-  await f.act(v2, n, 'accept').expect(200); await f.act(v2, n, 'assign', { employeeId: v2.team[0].id }).expect(200); await f.act(v2, n, 'start').expect(200)
+  await f.act(v2, n, 'accept').expect(200); await f.act(v2, n, 'assign', { employeeId: v2.team[0].id }).expect(200); await f.near(n); await f.act(v2, n, 'start').expect(200)
   await f.act(v2, n, 'adjustment', { newBase: 950000, reason: 'More units' }).expect(200)
 })
 test('photo links stay the same between refreshes and still expire', async () => {
@@ -145,6 +145,6 @@ test('the price cannot be changed before the visit', async () => {
   const c = await t.customer(), v = await t.vendor('v@v.in'), n = await f.assigned(c, v)
   await f.act(v, n, 'adjustment', { newBase: 900000, reason: 'More units' }).expect(409)
   expect((await preview(c, n)).allowed).toBe(true)
-  await f.act(v, n, 'on-the-way').expect(200)
+  await f.near(n); await f.act(v, n, 'on-the-way').expect(200)
   await f.act(v, n, 'adjustment', { newBase: 900000, reason: 'More units' }).expect(200)
 })

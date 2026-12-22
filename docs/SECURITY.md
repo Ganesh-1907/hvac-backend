@@ -5,7 +5,7 @@
 | Someone calls a route meant for another role | Every route states who may use it. Unmarked routes are refused. | `test/access.test.ts` lists all 101 routes and calls each one as the wrong role |
 | Someone changes an ID to see another person's data | Every lookup also filters by the signed-in customer or vendor | `test/bookings.test.ts`, `test/vendors.test.ts` |
 | Another website sends requests with a visitor's login | Cookies are httpOnly and SameSite=Lax. Changing requests must come from an allowed address. | `test/auth.test.ts` |
-| Password guessing | argon2 hashing. 5 wrong tries per email and network, 30 per email, in 15 minutes. Tries sent at the same instant can go over this (known, not fixed). | `test/auth.test.ts` |
+| Password guessing | argon2 hashing. 5 wrong tries per email and network, 30 per email, in 15 minutes. Each try is counted before it is checked, so tries sent at the same instant cannot go over this. | `test/auth.test.ts` |
 | Code guessing | Codes are hashed, last 10 minutes, work once and stop after a few wrong tries | `test/auth.test.ts` |
 | Finding out who has an account | Forgot-password gives the same answer for every email. Login takes the same time. | `test/auth.test.ts` |
 | Fake payment messages | Razorpay signature is checked on both the checkout result and the webhook. The server sets every amount. | `test/money.test.ts` |

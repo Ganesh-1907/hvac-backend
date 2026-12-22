@@ -33,13 +33,10 @@ Plan: `docs/PLAN.md`. Tick a task only when its tests pass and it is pushed.
 - **The emailed code also needs the signup password**, so nobody else can slip their password into an unfinished signup.
 - **Job photo links stay the same for 5 minutes** and last up to 10. Vendor documents keep the strict 5 minutes.
 
-### Known small issues, not fixed yet
-- Many wrong logins sent at the same instant can pass the limit of 5 (32 of 60 were checked in a test).
-- A saved booking draft with a service that was later switched off blocks payment without explaining why. Switching to another sector and back clears it.
-- "Suggested vendor radius" in Settings does not change new applications. They start at 30 km.
-- A suspended vendor can still switch technicians on or off and add photos to a job in progress.
-- Before the mobile app stores logins on the phone, token refresh must load the token inside the single-refresh step.
-- A vendor can tap "On the way" or "Start work" days before the visit.
+- **"On the way" and "Start work" open 24 hours before the visit**, so a vendor cannot end the customer's right to move or cancel days ahead.
+- **A login try is counted before it is checked.** Correct logins are uncounted, and refused tries do not extend the lock.
+- **Suspended vendors are fully read-only**, including technicians and job photos.
+- **New vendors start with the "Suggested vendor radius"** from Settings. Existing vendors keep theirs.
 
 ## Tasks
 - [x] 1 Project setup

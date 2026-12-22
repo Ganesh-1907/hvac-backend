@@ -38,12 +38,15 @@ test('notifications reach the right person, survive an email outage, and stay pr
   expect((await t.flushMail()).map((m) => m.subject).sort()).toEqual(['Booking confirmed', 'New order'])
 })
 test('reports match hand-counted totals', async () => {
+  // 4 PM in the middle of next month: every slot tomorrow is under 24 hours away, and the day and month cannot roll over.
+  const [y, m] = f.day(0).split('-').map(Number), next = new Date(Date.UTC(y, m, 10)).toISOString().slice(0, 10)
+  f.setNow(new Date(`${next}T16:00:00+05:30`))
   const a = await t.admin(), c1 = await t.customer(), c2 = await t.customer('c2@test.in', '=HYPERLINK("x")')
   const v1 = await t.vendor('v1@v.in', { rating: 5, technicians: 5 })
   const [w] = await t.db.select().from(s.localities).where(eq(s.localities.name, 'Whitefield'))
   const v2 = await t.vendor('v2@v.in', { technicians: 5, cityId: 'bangalore', localityId: w.id, lat: w.lat, lng: w.lng })
   await t.vendor('v3@v.in', { active: false })
-  const one = { items: [{ serviceId: 'split', qty: 1, equipment: 'Split AC' }] }, blr = { ...one, cityId: 'bangalore', localityId: w.id }
+  const one = { items: [{ serviceId: 'split', qty: 1, equipment: 'Split AC' }], date: f.day(1) }, blr = { ...one, cityId: 'bangalore', localityId: w.id }
   // Each job is 950 + 171 GST = 1,121; commission 114.
   for (const slot of [0, 1, 2]) await f.completed(c1, v1, { ...one, slot })
   for (const slot of [0, 1]) await f.completed(c2, v2, { ...blr, slot })

@@ -16,7 +16,7 @@ import { MatchingService } from './matching.service.js'
 import { ACTIVE_JOB, type Booking, CLOSED, isCurrent, transition } from './state-machine.js'
 
 export const CHECKLIST = ['Equipment isolated safely before work', 'Service performed as per scope', 'Area cleaned after work', 'Readings recorded and shared', 'Customer walkthrough done']
-const MIN = 60_000
+const MIN = 60_000, VISIT_OPENS_HOURS = 24
 const at = (now: Date, minutes: number) => new Date(now.getTime() + minutes * MIN)
 const when = (b: { date: string; slot: number }) => `${dayName(b.date)}, ${SLOTS[b.slot].label}`
 export type NewBooking = { sectorId: string; items: BookingItem[]; cityId: string; localityId: string; address: string; date: string; slot: number; companyName: string; contactName: string; contactPhone: string; gstin: string; notes: string; expectedTotal?: number }
@@ -36,9 +36,12 @@ export class WorkflowService {
   }
   private async lockForVendor(tx: Tx, number: string, vendorId: string) {
     const b = await this.lock(tx, number, { vendorId })
-    const [v] = await tx.select().from(s.vendors).where(eq(s.vendors.id, vendorId))
+    return { b, v: await this.approvedVendor(tx, vendorId) }
+  }
+  async approvedVendor(q: Q, vendorId: string) {
+    const [v] = await q.select().from(s.vendors).where(eq(s.vendors.id, vendorId))
     if (v.status !== 'approved') throw new AppError(403, 'vendor_blocked', 'Your account cannot act on orders right now.')
-    return { b, v }
+    return v
   }
   private closeOffer(tx: Tx, b: Booking, status: 'accepted' | 'rejected' | 'expired' | 'withdrawn', reason = '') {
     return b.offerId ? tx.update(s.bookingOffers).set({ status, reason, closedAt: status === 'accepted' ? undefined : this.clock.now() }).where(eq(s.bookingOffers.id, b.offerId)) : undefined
@@ -159,6 +162,7 @@ export class WorkflowService {
   /** Deactivating a technician sends their upcoming jobs back to be reassigned. */
   setEmployeeActive(actor: Actor, vendorId: string, employeeId: string, active: boolean) {
     return this.db.transaction(async (tx) => {
+      await this.approvedVendor(tx, vendorId)
       // Lock jobs before the technician row, in the same order as assign().
       const jobs = active ? [] : await tx.select().from(s.bookings).where(and(eq(s.bookings.employeeId, employeeId), eq(s.bookings.vendorId, vendorId), inArray(s.bookings.status, ACTIVE_JOB))).orderBy(asc(s.bookings.id)).for('update')
       if (jobs.some((b) => ['in_progress', 'price_pending'].includes(b.status))) throw conflict('This technician is in the middle of a job. Deactivate them after it is finished.')
@@ -180,6 +184,8 @@ export class WorkflowService {
       const { b } = await this.lockForVendor(tx, number, vendorId), now = this.clock.now()
       if (b.status === to) return b
       if (!(to === 'on_the_way' ? ['assigned'] : ['assigned', 'on_the_way']).includes(b.status)) throw conflict('This step is not available right now.')
+      // Starting ends the customer's right to move or cancel, so it must not happen days ahead.
+      if (this.hoursLeft(b, now) > VISIT_OPENS_HOURS) throw conflict(`You can do this from ${VISIT_OPENS_HOURS} hours before the visit.`)
       if (to === 'in_progress') await this.requirePaid(tx, b, 'start')
       const next = await transition(tx, now, actor, b, to, to === 'on_the_way' ? 'on the way' : 'started', '', to === 'in_progress' ? { startedAt: now } : {})
       await this.toCustomer(tx, next, to === 'on_the_way' ? 'Technician on the way' : 'Work started', `${b.number}: ${b.title}`)

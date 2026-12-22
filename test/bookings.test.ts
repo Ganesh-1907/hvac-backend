@@ -149,7 +149,7 @@ test('suspension moves upcoming jobs and flags the one in progress', async () =>
 test('first visit price change and repairs', async () => {
   const c = await t.customer(), v = await t.vendor('v@v.in'), n = await f.assigned(c, v)
   const propose = (newBase: number) => f.act(v, n, 'adjustment', { newBase, reason: 'More units found' })
-  await f.act(v, n, 'on-the-way').expect(200)
+  await f.near(n); await f.act(v, n, 'on-the-way').expect(200)
   await propose(1000000).expect(200)
   await f.act(v, n, 'start').expect(409)
   await propose(1100000).expect(409)
@@ -176,7 +176,7 @@ test('photos: images only, during the job only', async () => {
   const c = await t.customer(), v = await t.vendor('v@v.in'), n = await f.assigned(c, v), jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
   const send = (b: Buffer) => v.post(`/api/vendor/orders/${n}/photos`).attach('file', b, 'a.jpg')
   await send(jpg).expect(409)
-  await f.act(v, n, 'start').expect(200)
+  await f.near(n); await f.act(v, n, 'start').expect(200)
   await send(Buffer.from('%PDF-1.4')).expect(400)
   await send(jpg).expect(201).expect((r) => expect(r.body.photos).toHaveLength(1))
 })

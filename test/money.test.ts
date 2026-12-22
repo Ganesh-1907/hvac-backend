@@ -50,7 +50,7 @@ test('two paid orders: the extra one goes back', async () => {
 })
 test('a lower price refunds the difference', async () => {
   const c = await t.customer(), v = await t.vendor('v@v.in'), n = await f.assigned(c, v)
-  await f.act(v, n, 'on-the-way').expect(200)
+  await f.near(n); await f.act(v, n, 'on-the-way').expect(200)
   await f.act(v, n, 'adjustment', { newBase: 500000, reason: 'Fewer units' }).expect(200)
   await c.post(`/api/bookings/${n}/adjustment/respond`).send({ approve: true }).expect(200).expect((r) => expect(r.body).toMatchObject({ status: 'in_progress', total: 590000, amountDue: 0 }))
   expect(await t.db.select().from(s.refunds)).toMatchObject([{ amount: 991200 - 590000 }])
@@ -60,7 +60,7 @@ test('option B confirms at once, collects at completion and owes us commission',
   await a.patch('/api/admin/settings').send({ paymentFlow: 'B' }).expect(200)
   const n = await f.book(c)
   expect(await f.row(n)).toMatchObject({ status: 'offered', paymentStatus: 'pay_later' })
-  await f.act(v, n, 'accept').expect(200); await f.act(v, n, 'assign', { employeeId: v.team[0].id }).expect(200); await f.act(v, n, 'start').expect(200); await f.done(v, n).expect(200)
+  await f.act(v, n, 'accept').expect(200); await f.act(v, n, 'assign', { employeeId: v.team[0].id }).expect(200); await f.near(n); await f.act(v, n, 'start').expect(200); await f.done(v, n).expect(200)
   const [x] = (await a.get('/api/admin/commission')).body
   expect(x).toMatchObject({ owedToUs: 100800, owedToVendor: 0 })
 })
@@ -108,7 +108,7 @@ test('reschedule: free early, fee late, keeps a free technician, rematches a bus
   await c2.get(`/api/bookings/${m}/reschedule-preview`).expect((r) => expect(r.body).toMatchObject({ fee: 50000, feeWithGst: 59000 }))
   await c2.post(`/api/bookings/${m}/reschedule`).send({ date: far, slot: 0 }).expect(200).expect((r) => expect(r.body.amountDue).toBe(59000))
   await f.act(v, m, 'start').expect(409)
-  await f.pay(c2, m); await f.act(v, m, 'start').expect(200)
+  await f.pay(c2, m); await f.near(m); await f.act(v, m, 'start').expect(200)
 })
 test('invoices: numbering, tax split, commission, access, settlement', async () => {
   const a = await t.admin(), c = await t.customer(), v = await t.vendor('v@v.in', { technicians: 3 }), other = await t.customer('o@test.in'), v2 = await t.vendor('v2@v.in', { rating: -1 })

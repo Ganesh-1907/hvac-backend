@@ -85,6 +85,7 @@ export class VendorOrdersController {
   @Post('orders/:n/photos') @upload() async photo(@Me() me: CurrentUser, @Param('n') n: string, @UploadedFile() file?: Express.Multer.File) {
     const [b] = await this.db.select().from(s.bookings).where(and(eq(s.bookings.number, n), eq(s.bookings.vendorId, me.vendorId!)))
     if (!b) throw notFound('Order')
+    await this.flow.approvedVendor(this.db, me.vendorId!)
     if (b.status !== 'in_progress') throw conflict('Photos can be added only while work is in progress.')
     if ((await this.db.$count(s.jobPhotos, eq(s.jobPhotos.bookingId, b.id))) >= 20) throw bad('You can add up to 20 photos.')
     const { size: _, ...saved } = await this.storage.save(`jobs/${b.id}`, file, true)

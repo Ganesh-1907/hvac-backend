@@ -28,12 +28,14 @@ export async function flow(t: T) {
   type V = Awaited<ReturnType<T['vendor']>>
   const act = (v: V, n: string, a: string, b: object = {}) => v.post(`/api/vendor/orders/${n}/${a}`).send(b)
   const assigned = async (c: Agent, v: V, o: object = {}) => { const n = await paid(c, o); await act(v, n, 'accept').expect(200); await act(v, n, 'assign', { employeeId: v.team[0].id }).expect(200); return n }
-  const started = async (c: Agent, v: V, o: object = {}) => { const n = await assigned(c, v, o); await act(v, n, 'start').expect(200); return n }
+  /** Moves the clock to 23 hours before the visit, unless it is already closer. */
+  const near = async (n: string) => { const b = await row(n), at = slotStart(b.date, b.slot).getTime() - 23 * 3600_000; if (at > t.clock.now().getTime()) setNow(new Date(at)) }
+  const started = async (c: Agent, v: V, o: object = {}) => { const n = await assigned(c, v, o); await near(n); await act(v, n, 'start').expect(200); return n }
   const done = (v: V, n: string) => act(v, n, 'complete', { checklist: CHECKLIST })
   const completed = async (c: Agent, v: V, o: object = {}) => { const n = await started(c, v, o); await done(v, n).expect(200); return n }
   const timers = () => t.app.get(WorkflowService).runDeadlines()
   const refunds = async () => { while (await t.app.get(PaymentsService).sendNextRefund()); }
   const gateway = t.app.get<FakeGateway>(GATEWAY)
-  return { day, loc, body, setNow, book, pay, paid, row, vRow, act, assigned, started, done, completed, timers, refunds, gateway, slotStart }
+  return { day, loc, body, setNow, book, pay, paid, row, near, vRow, act, assigned, started, done, completed, timers, refunds, gateway, slotStart }
 }
 export type F = Awaited<ReturnType<typeof flow>>

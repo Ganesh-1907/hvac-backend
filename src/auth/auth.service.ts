@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { Inject, Injectable } from '@nestjs/common'
 import { hash, verify } from '@node-rs/argon2'
-import { and, count, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
+import { and, count, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm'
+import { CatalogService } from '../catalog/catalog.service.js'
 import { AppError, bad, conflict } from '../common/errors.js'
 import { Clock } from '../common/time.js'
 import { DB, type Db, isUniqueError, type Q } from '../db/db.js'
@@ -20,19 +21,24 @@ let dummyHash: Promise<string> | undefined
 
 @Injectable()
 export class AuthService {
-  constructor(@Inject(DB) private db: Db, @Inject(Clock) private clock: Clock, @Inject(Outbox) private outbox: Outbox) {}
+  constructor(@Inject(DB) private db: Db, @Inject(Clock) private clock: Clock, @Inject(Outbox) private outbox: Outbox, @Inject(CatalogService) private catalog: CatalogService) {}
 
-  private async throttle(key: string, max: number, windowMs: number, message: string) {
+  /** Counts this try before the work starts, so tries sent at the same instant see each other. Returns a way to uncount it. */
+  private async attempt(limits: (readonly [key: string, max: number])[], windowMs: number, message: string) {
     const now = this.clock.now()
-    const [{ n }] = await this.db.select({ n: count() }).from(s.throttles).where(and(eq(s.throttles.key, key), gt(s.throttles.at, new Date(now.getTime() - windowMs))))
-    if (n >= max) throw new AppError(429, 'too_many', message)
+    const mine = await this.db.insert(s.throttles).values(limits.map(([key]) => ({ key, at: now }))).returning({ id: s.throttles.id })
+    const undo = () => this.db.delete(s.throttles).where(inArray(s.throttles.id, mine.map((x) => x.id)))
+    for (const [key, max] of limits) {
+      const [{ n }] = await this.db.select({ n: count() }).from(s.throttles).where(and(eq(s.throttles.key, key), gt(s.throttles.at, new Date(now.getTime() - windowMs))))
+      // Refused tries are not kept, so hammering cannot keep the owner locked out for longer.
+      if (n > max) { await undo(); throw new AppError(429, 'too_many', message) }
+    }
+    return undo
   }
-  private hit(key: string) { return this.db.insert(s.throttles).values({ key, at: this.clock.now() }) }
 
   async register(role: 'customer' | 'vendor', d: { email: string; password: string; companyName: string; contactName: string; phone: string }, ip: string) {
-    await this.throttle(`register:${ip}`, 20, 60 * MIN, 'Too many signups from this network. Try again later.')
-    await this.hit(`register:${ip}`)
-    const passwordHash = await hash(d.password)
+    await this.attempt([[`register:${ip}`, 20]], 60 * MIN, 'Too many signups from this network. Try again later.')
+    const passwordHash = await hash(d.password), { defaultRadiusKm: radiusKm } = await this.catalog.settings()
     const [old] = await this.db.select().from(s.users).where(eq(s.users.email, d.email))
     if (old?.emailVerifiedAt) throw conflict('An account with this email already exists. Please sign in.')
     try {
@@ -45,7 +51,7 @@ export class AuthService {
         }
         const userId = old?.id ?? (await tx.insert(s.users).values({ email: d.email, passwordHash, role }).returning())[0].id
         if (role === 'customer') await tx.insert(s.customers).values({ userId, companyName: d.companyName, contactName: d.contactName, phone: d.phone })
-        else await tx.insert(s.vendors).values({ userId, name: d.companyName, contactName: d.contactName, mobile: d.phone, email: d.email })
+        else await tx.insert(s.vendors).values({ userId, name: d.companyName, contactName: d.contactName, mobile: d.phone, email: d.email, radiusKm })
       })
     } catch (e) {
       if (isUniqueError(e)) throw conflict('An account with this email already exists. Please sign in.')
@@ -107,15 +113,12 @@ export class AuthService {
   }
 
   async login(email: string, password: string, ip: string, client: Client) {
-    const keys = [[`login:${email}:${ip}`, 5], [`login:${email}`, 30]] as const
-    for (const [k, max] of keys) await this.throttle(k, max, 15 * MIN, 'Too many failed attempts. Try again in 15 minutes.')
+    const notWrong = await this.attempt([[`login:${email}:${ip}`, 5], [`login:${email}`, 30]], 15 * MIN, 'Too many failed attempts. Try again in 15 minutes.')
     const [u] = await this.db.select().from(s.users).where(eq(s.users.email, email))
     // Same work for unknown emails, so timing gives nothing away.
     const ok = await verify(u?.passwordHash ?? (await (dummyHash ??= hash('not-a-real-password'))), password)
-    if (!u || !ok || u.disabled) {
-      for (const [k] of keys) await this.hit(k)
-      throw new AppError(401, 'bad_login', 'Email or password is incorrect.')
-    }
+    if (!u || !ok || u.disabled) throw new AppError(401, 'bad_login', 'Email or password is incorrect.')
+    await notWrong()
     if (!u.emailVerifiedAt) {
       await this.sendOtp(email, 'signup')
       throw new AppError(403, 'otp_required', 'Enter the code we emailed you to finish signing up.')
