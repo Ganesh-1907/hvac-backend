@@ -12,7 +12,7 @@ test('register, verify OTP, me, logout, then the old cookie is dead', async () =
   await a.post('/api/auth/register/customer').send(form).expect(201)
   await a.post('/api/auth/login').send(form).expect(403).expect((r) => expect(r.body.code).toBe('otp_required'))
   const code = await t.otpFor('new@acme.in')
-  const res = await a.post('/api/auth/verify-otp').send({ email: form.email, code }).expect(200)
+  const res = await a.post('/api/auth/verify-otp').send({ email: form.email, code, password: PASSWORD }).expect(200)
   const cookie = res.headers['set-cookie'][0]
   expect(cookie).toMatch(/HttpOnly/); expect(cookie).toMatch(/SameSite=Lax/)
   await a.get('/api/auth/me').expect(200).expect((r) => { expect(r.body).toMatchObject({ role: 'customer', name: 'Acme', email: 'new@acme.in' }); expect(JSON.stringify(r.body)).not.toMatch(/hash|session/i) })
@@ -21,7 +21,7 @@ test('register, verify OTP, me, logout, then the old cookie is dead', async () =
   await a.post('/api/auth/login').send(form).expect(200)
 })
 test('OTP: wrong, reused, expired, sixth try and replaced codes are refused', async () => {
-  const a = t.agent(), v = (code: string) => a.post('/api/auth/verify-otp').send({ email: form.email, code })
+  const a = t.agent(), v = (code: string) => a.post('/api/auth/verify-otp').send({ email: form.email, code, password: PASSWORD })
   await a.post('/api/auth/register/customer').send(form)
   const first = await t.otpFor('new@acme.in'), wrong = first === '000000' ? '111111' : '000000'
   await a.post('/api/auth/resend-otp').send({ email: form.email }).expect(429)
@@ -46,7 +46,7 @@ test('only 5 codes an hour, even by registering again', async () => {
 test('registering cannot create an admin or take over a verified account', async () => {
   const a = t.agent()
   await a.post('/api/auth/register/customer').send({ ...form, role: 'admin' })
-  await a.post('/api/auth/verify-otp').send({ email: form.email, code: await t.otpFor('new@acme.in') }).expect(200)
+  await a.post('/api/auth/verify-otp').send({ email: form.email, code: await t.otpFor('new@acme.in'), password: PASSWORD }).expect(200)
   await a.get('/api/auth/me').expect((r) => expect(r.body.role).toBe('customer'))
   await a.post('/api/auth/register/admin').send(form).expect(404)
   await a.post('/api/auth/register/vendor').send(form).expect(409)

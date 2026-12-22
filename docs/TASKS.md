@@ -22,6 +22,25 @@ Plan: `docs/PLAN.md`. Tick a task only when its tests pass and it is pushed.
 - **The vendor's contact person becomes the first technician** on approval, so orders can start at once.
 - **`/help` replaces the prototype guide**, and the vendor sign-up page is now `/signup?role=vendor`.
 
+### Decisions from the final review
+- **Late move, then cancel:** after moving a booking less than 24 hours before its slot, the late-cancel refund (50%) stays, even if no vendor is free for the new slot. The reschedule fee is not refunded. An admin can still cancel with a full refund.
+- **A booking keeps the cancel and reschedule rules from the day it was made**, and the "commission on repairs" rule from the day the vendor accepted.
+- **"By service" commission** is one rate per job: each service's rate weighted by its price, to two decimals.
+- **Vendors can withdraw a quote** that is unanswered, or approved but not paid. This gives the customer no extra right to cancel.
+- **Prices can be changed only after "On the way" or "Start work"**, so a change cannot remove the right to cancel days ahead.
+- **A price change belongs to the vendor who sent it.** After a reassignment the next vendor can send their own.
+- **Booking, cancel and reschedule send the amount shown on screen.** If it changed, nothing happens and the person is asked again.
+- **The emailed code also needs the signup password**, so nobody else can slip their password into an unfinished signup.
+- **Job photo links stay the same for 5 minutes** and last up to 10. Vendor documents keep the strict 5 minutes.
+
+### Known small issues, not fixed yet
+- Many wrong logins sent at the same instant can pass the limit of 5 (32 of 60 were checked in a test).
+- A saved booking draft with a service that was later switched off blocks payment without explaining why. Switching to another sector and back clears it.
+- "Suggested vendor radius" in Settings does not change new applications. They start at 30 km.
+- A suspended vendor can still switch technicians on or off and add photos to a job in progress.
+- Before the mobile app stores logins on the phone, token refresh must load the token inside the single-refresh step.
+- A vendor can tap "On the way" or "Start work" days before the visit.
+
 ## Tasks
 - [x] 1 Project setup
 - [x] 2 Login, OTP, sessions, roles

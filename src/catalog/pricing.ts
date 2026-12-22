@@ -37,7 +37,7 @@ export function priceItems(sector: { id: string; factor: number }, services: Pri
         checkQty(b.count)
         const inner = find(b.serviceId)
         if (inner.isBundle) throw bad('An AMC bundle cannot contain another bundle.')
-        lines.push({ kind: 'item', label: `AMC · ${inner.name}`, qty: b.count, unit: service.unit, rate, amount: rate * b.count })
+        lines.push({ kind: 'item', serviceId: service.id, label: `AMC · ${inner.name}`, qty: b.count, unit: service.unit, rate, amount: rate * b.count })
       }
       continue
     }
@@ -49,14 +49,19 @@ export function priceItems(sector: { id: string; factor: number }, services: Pri
       if (!factor) throw bad(`Choose a size for ${service.name}.`)
       sized = roundToRupee(rate * factor)
     }
-    lines.push({ kind: 'item', label: `${service.name}${service.sizes ? ` (${item.size})` : ''}`, qty: item.qty, unit: service.unit, rate: sized, amount: sized * item.qty })
+    lines.push({ kind: 'item', serviceId: service.id, label: `${service.name}${service.sizes ? ` (${item.size})` : ''}`, qty: item.qty, unit: service.unit, rate: sized, amount: sized * item.qty })
   }
   return totals(lines, gstPct)
 }
 
-export function commissionPct(settings: Settings, booking: { items: BookingItem[]; vendorId: string | null }) {
+export function commissionPct(settings: Settings, booking: { lines: PriceLine[]; vendorId: string | null }) {
   if (settings.commissionMode === 'vendor' && booking.vendorId) return settings.vendorRates[booking.vendorId] ?? settings.commissionRate
-  if (settings.commissionMode === 'service') return settings.serviceRates[booking.items[0]?.serviceId] ?? settings.commissionRate
+  const items = booking.lines.filter((l) => l.kind === 'item'), base = items.reduce((n, l) => n + l.amount, 0)
+  if (settings.commissionMode === 'service' && base) {
+    // One rate for the whole job: each service's rate, weighted by its price. Two decimals, so the rate shown is the rate charged.
+    const weighted = items.reduce((n, l) => n + l.amount * (settings.serviceRates[l.serviceId ?? ''] ?? settings.commissionRate), 0) / base
+    return Math.round(weighted * 100) / 100
+  }
   return settings.commissionRate
 }
 export function commissionFor(booking: { lines: PriceLine[]; base: number }, pct: number, onRepairs: boolean) {

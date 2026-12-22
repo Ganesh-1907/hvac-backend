@@ -2,6 +2,8 @@
 
 ## 1. Put a test version online (all possible from a phone browser)
 
+**Do the API first.** Merging hvac-app into `main` publishes the website, and it does not work without the API.
+
 You need accounts at Render (API and database), Vercel (website), and an email sender such as Brevo or Resend. Render's API and database plans here are paid. Check the current price before you confirm.
 
 1. **Email.** In the email service, create SMTP details. Put them together as `smtp://USER:PASSWORD@HOST:587`. If the user name contains `@`, write it as `%40`.
@@ -10,7 +12,7 @@ You need accounts at Render (API and database), Vercel (website), and an email s
    - `TEST_ACCOUNTS_PASSWORD`: a password you choose for the test logins, at least 10 characters
    - `WEB_URL` and `ALLOWED_ORIGINS`: the website address from step 3. For now use `https://example.com`.
    - Leave the Razorpay and S3 values empty for now.
-3. **Website.** In Vercel choose Add New > Project and pick `hvac-app`. Set `API_URL` to the Render address, such as `https://hvac-backend.onrender.com`, with no slash at the end. Deploy.
+3. **Website.** `hvac-app` is already connected to Vercel. Open the project, then Settings > Environment Variables, and add `API_URL` to the Render address, such as `https://hvac-backend.onrender.com`, with no slash at the end. Then redeploy.
 4. **Connect them.** In Render, set `WEB_URL` and `ALLOWED_ORIGINS` to the Vercel address, exactly, with `https://` and no slash at the end.
 5. Open the website and sign in with the test logins: `customer@test.example`, `vendor1@test.example`, `vendor2@test.example`, `admin@test.example`.
 
@@ -33,7 +35,8 @@ You need accounts at Render (API and database), Vercel (website), and an email s
 - [ ] Private bucket in use (`STORAGE=s3`)
 - [ ] **New, empty database** for production, so no test logins or test bookings exist
 - [ ] `APP_ENV=production`, live Razorpay keys, a new webhook for live mode, and no `TEST_ACCOUNTS_PASSWORD`
-- [ ] First admin created: `ADMIN_EMAIL=... ADMIN_PASSWORD=... pnpm admin:create` in Render's Shell
+- [ ] `APP_ENV`, `PAYMENT_GATEWAY` and `STORAGE` also changed in `render.yaml`. That file still holds the test values, and a later sync from it could bring test payments back.
+- [ ] First admin created: `ADMIN_EMAIL=... ADMIN_PASSWORD=... node dist/db/create-admin.js` in Render's Shell
 - [ ] Daily database backup is on, and one restore has been tried
 - [ ] Alert set on `/api/health`
 - [ ] One real booking for a small amount, paid, completed and refunded

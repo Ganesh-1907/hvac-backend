@@ -13,13 +13,13 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { InvoicesService } from '../payments/invoices.service.js'
 import { amountDue, netPaid, queueRefund } from '../payments/ledger.js'
 import { MatchingService } from './matching.service.js'
-import { ACTIVE_JOB, type Booking, CLOSED, transition } from './state-machine.js'
+import { ACTIVE_JOB, type Booking, CLOSED, isCurrent, transition } from './state-machine.js'
 
 export const CHECKLIST = ['Equipment isolated safely before work', 'Service performed as per scope', 'Area cleaned after work', 'Readings recorded and shared', 'Customer walkthrough done']
 const MIN = 60_000
 const at = (now: Date, minutes: number) => new Date(now.getTime() + minutes * MIN)
 const when = (b: { date: string; slot: number }) => `${dayName(b.date)}, ${SLOTS[b.slot].label}`
-export type NewBooking = { sectorId: string; items: BookingItem[]; cityId: string; localityId: string; address: string; date: string; slot: number; companyName: string; contactName: string; contactPhone: string; gstin: string; notes: string }
+export type NewBooking = { sectorId: string; items: BookingItem[]; cityId: string; localityId: string; address: string; date: string; slot: number; companyName: string; contactName: string; contactPhone: string; gstin: string; notes: string; expectedTotal?: number }
 
 @Injectable()
 export class WorkflowService {
@@ -49,7 +49,10 @@ export class WorkflowService {
   private toCustomer(tx: Tx, b: Booking, title: string, body: string) { return this.notes.notify(tx, { customerId: b.customerId }, title, body, `/my-bookings/detail?id=${b.number}`) }
   private toVendor(tx: Tx, vendorId: string, title: string, body: string, href = '/vendor/orders') { return this.notes.notify(tx, { vendorId }, title, body, href) }
   private toAdmins(tx: Tx, b: Booking, title: string, body: string) { return this.notes.notify(tx, 'admins', title, body, `/admin/bookings?id=${b.number}`) }
-  private latestAdjustment = async (q: Q, bookingId: string) => (await q.select().from(s.priceAdjustments).where(eq(s.priceAdjustments.bookingId, bookingId)).orderBy(desc(s.priceAdjustments.createdAt)).limit(1))[0]
+  private async latestAdjustment(q: Q, b: Booking) {
+    const [a] = await q.select().from(s.priceAdjustments).where(eq(s.priceAdjustments.bookingId, b.id)).orderBy(desc(s.priceAdjustments.createdAt)).limit(1)
+    return a && isCurrent(a, b) ? a : undefined
+  }
 
   // ---------- create and confirm ----------
   async create(actor: Actor, customerId: string, d: NewBooking): Promise<Booking> {
@@ -66,16 +69,18 @@ export class WorkflowService {
       if (!place) throw bad('Choose a city and locality from the list.', { localityId: 'Choose a locality.' })
       const services = await this.catalog.services(tx), settings = await this.catalog.settings(tx)
       const price = priceItems(sector, services, d.items, settings.gstPct)
+      if (d.expectedTotal !== undefined && d.expectedTotal !== price.total) throw conflict(`The price changed to ${rupees(price.total)} while you were booking. Check it and confirm again.`)
       const wanted = new Set(d.items.map((i) => i.serviceId))
       const same = await tx.select().from(s.bookings).where(and(eq(s.bookings.customerId, customerId), eq(s.bookings.date, d.date), eq(s.bookings.slot, d.slot)))
       const clash = same.find((b) => !CLOSED.includes(b.status) && b.items.some((i) => wanted.has(i.serviceId)))
       if (clash) throw conflict(`You already have ${clash.number} for this service in the same slot.`)
       const { rows: [{ n }] } = await tx.execute<{ n: string }>(sql`select nextval('booking_number_seq') as n`)
       const title = services.find((x) => x.id === d.items[0].serviceId)!.name + (d.items.length > 1 ? ` + ${d.items.length - 1} more` : '')
-      const { localityId: _, ...rest } = d
+      const { localityId: _, expectedTotal: _shown, ...rest } = d
+      const { freeRescheduleHours, rescheduleFee, freeCancelHours, lateCancelRefundPct, afterAcceptRefundPct } = settings
       const [b] = await tx.insert(s.bookings).values({
         ...rest, number: `HV-${n.padStart(5, '0')}`, customerId, title, locality: place.l.name, lat: place.l.lat, lng: place.l.lng, status: 'unpaid', paymentStatus: 'pending', paymentFlow: settings.paymentFlow,
-        ...price, gstPct: settings.gstPct, unpaidUntil: at(now, settings.unpaidHoldMin), createdAt: now,
+        ...price, gstPct: settings.gstPct, terms: { freeRescheduleHours, rescheduleFee, freeCancelHours, lateCancelRefundPct, afterAcceptRefundPct }, unpaidUntil: at(now, settings.unpaidHoldMin), createdAt: now,
       }).returning()
       await logActivity(tx, now, actor, { action: 'booked', bookingId: b.id, to: 'unpaid' })
       await tx.delete(s.bookingDrafts).where(actor.userId ? eq(s.bookingDrafts.userId, actor.userId) : sql`false`)
@@ -102,7 +107,7 @@ export class WorkflowService {
     if (best) return this.offerTo(tx, actor, b, best.vendorId, best.distance, await this.catalog.settings(tx), action, note)
     const next = await transition(tx, this.clock.now(), actor, b, 'awaiting_vendor', 'awaiting vendor', 'No vendor available in range', { vendorId: null, offerId: null, employeeId: null, acceptBy: null, assignBy: null, commissionPct: null })
     await this.toAdmins(tx, next, 'Booking needs a vendor', `No vendor is available for ${b.number} (${b.locality}, ${when(b)}).`)
-    await this.toCustomer(tx, next, 'Still looking for a vendor', `No vendor is free for ${b.number} yet. You can reschedule, or cancel for a full refund.`)
+    await this.toCustomer(tx, next, 'Still looking for a vendor', `No vendor is free for ${b.number} yet. You can reschedule or cancel${b.movedLate ? '' : ' for a full refund'}.`)
     return next
   }
 
@@ -114,7 +119,7 @@ export class WorkflowService {
       if (now > b.acceptBy!) throw conflict('The time to accept this order has passed.')
       const settings = await this.catalog.settings(tx)
       await this.closeOffer(tx, b, 'accepted')
-      const next = await transition(tx, now, actor, b, 'accepted', 'accepted', v.name, { acceptedAt: now, acceptBy: null, assignBy: at(now, settings.assignmentWindowMin), commissionPct: commissionPct(settings, b) })
+      const next = await transition(tx, now, actor, b, 'accepted', 'accepted', v.name, { acceptedAt: now, acceptBy: null, assignBy: at(now, settings.assignmentWindowMin), commissionPct: commissionPct(settings, b), commissionOnRepairs: settings.commissionOnRepairs })
       await this.toCustomer(tx, next, 'Vendor accepted', `${v.name} accepted ${b.number}. A technician will be assigned shortly.`)
       return next
     })
@@ -188,9 +193,9 @@ export class WorkflowService {
   proposeAdjustment(actor: Actor, vendorId: string, number: string, d: { newBase: number; reason: string; details: string }) {
     return this.db.transaction(async (tx) => {
       const { b, v } = await this.lockForVendor(tx, number, vendorId), now = this.clock.now()
-      if (!['assigned', 'on_the_way', 'in_progress'].includes(b.status)) throw conflict('The price can only be changed during the first visit.')
-      const last = await this.latestAdjustment(tx, b.id)
-      if (last && last.status !== 'rejected') throw conflict('A price change was already sent for this booking.')
+      if (!['on_the_way', 'in_progress'].includes(b.status)) throw conflict('The price can only be changed during the visit.')
+      const last = await this.latestAdjustment(tx, b)
+      if (last && ['pending', 'approved'].includes(last.status)) throw conflict('A price change was already sent for this booking.')
       if (d.newBase === b.base) throw bad('Enter an amount different from the current price.')
       await tx.insert(s.priceAdjustments).values({ ...d, bookingId: b.id, originalBase: b.base, createdAt: now })
       const next = await transition(tx, now, actor, b, 'price_pending', 'price change proposed', `${rupees(b.base)} to ${rupees(d.newBase)}: ${d.reason}`)
@@ -208,6 +213,29 @@ export class WorkflowService {
       await logActivity(tx, now, actor, { action: 'repair quoted', bookingId: b.id, vendorId, note: `${rupees(d.amount)}: ${d.description}` })
       await this.toCustomer(tx, b, 'Repair quote received', `${v.name} quoted ${rupees(d.amount)} + GST for ${d.description} (${b.number}).`)
       return b
+    })
+  }
+  /** Takes back a quote the customer has not answered, or approved but will not pay for, so the job can finish. */
+  withdrawQuote(actor: Actor, vendorId: string, number: string) {
+    return this.db.transaction(async (tx) => {
+      let { b } = await this.lockForVendor(tx, number, vendorId)
+      const now = this.clock.now(), a = await this.latestAdjustment(tx, b)
+      const [r] = await tx.select().from(s.repairQuotes).where(and(eq(s.repairQuotes.bookingId, b.id), inArray(s.repairQuotes.status, ['pending', 'approved']))).orderBy(desc(s.repairQuotes.createdAt)).limit(1)
+      const none = () => conflict('There is no open quote to withdraw.')
+      let what: string
+      if (b.status === 'price_pending') {
+        if (!a || !['pending', 'approved'].includes(a.status)) throw none()
+        if (a.status === 'approved') b = await this.setLines(tx, b, { kind: 'adjustment', label: 'Price adjustment withdrawn', qty: 1, unit: 'adjustment', rate: a.originalBase - a.newBase, amount: a.originalBase - a.newBase })
+        await tx.update(s.priceAdjustments).set({ status: 'withdrawn', respondedAt: now }).where(eq(s.priceAdjustments.id, a.id))
+        what = `the new price of ${rupees(a.newBase)}`
+      } else if (b.status === 'in_progress' && r && (r.status === 'pending' || b.paymentFlow === 'B' || (await amountDue(tx, b)) >= r.amount)) {
+        if (r.status === 'approved') b = await this.setLines(tx, b, { kind: 'repair', label: `Repair withdrawn: ${r.description}`, qty: 1, unit: 'quote', rate: -r.amount, amount: -r.amount })
+        await tx.update(s.repairQuotes).set({ status: 'withdrawn', respondedAt: now }).where(eq(s.repairQuotes.id, r.id))
+        what = `the repair quote for ${r.description}`
+      } else throw none()
+      await logActivity(tx, now, actor, { action: 'quote withdrawn', bookingId: b.id, vendorId, note: what })
+      await this.toCustomer(tx, b, 'Quote withdrawn', `The vendor took back ${what} (${b.number}). You do not need to do anything.`)
+      return b.status === 'price_pending' && (await amountDue(tx, b)) <= 0 ? this.resume(tx, actor, b) : b
     })
   }
   complete(actor: Actor, vendorId: string, number: string, d: { checklist: string[]; notes: string }) {
@@ -239,7 +267,7 @@ export class WorkflowService {
   respondAdjustment(actor: Actor, customerId: string, number: string, approve: boolean) {
     return this.db.transaction(async (tx) => {
       let b = await this.lock(tx, number, { customerId })
-      const now = this.clock.now(), a = await this.latestAdjustment(tx, b.id)
+      const now = this.clock.now(), a = await this.latestAdjustment(tx, b)
       if (b.status !== 'price_pending' || a?.status !== 'pending') throw conflict('There is no price change waiting for your answer.')
       await tx.update(s.priceAdjustments).set({ status: approve ? 'approved' : 'rejected', respondedAt: now }).where(eq(s.priceAdjustments.id, a.id))
       if (approve) {
@@ -297,7 +325,7 @@ export class WorkflowService {
       const due = await amountDue(tx, b)
       if (due < 0) await this.refundExtra(tx, b, -due, 'Paid more than the amount due', pay.id)
       if (due <= 0 && b.status === 'unpaid') await this.confirm(tx, SYSTEM, b, 'paid')
-      else if (due <= 0 && b.status === 'price_pending' && (await this.latestAdjustment(tx, b.id))?.status !== 'pending') await this.resume(tx, SYSTEM, b)
+      else if (due <= 0 && b.status === 'price_pending' && (await this.latestAdjustment(tx, b))?.status !== 'pending') await this.resume(tx, SYSTEM, b)
       if (b.vendorId && b.status !== 'unpaid') await this.toVendor(tx, b.vendorId, 'Balance paid', `${b.number}: the customer paid ${rupees(p.amount)}.`)
       return 'ok' as const
     })
@@ -306,32 +334,38 @@ export class WorkflowService {
   // ---------- cancel and reschedule ----------
   private hoursLeft(b: Booking, now: Date) { return (slotStart(b.date, b.slot).getTime() - now.getTime()) / 3600_000 }
   private async refundQuote(q: Q, b: Booking, by: 'customer' | 'admin') {
-    const st = await this.catalog.settings(q), paid = b.paymentFlow === 'B' ? 0 : await netPaid(q, b.id), early = this.hoursLeft(b, this.clock.now()) >= st.freeCancelHours
+    const st = b.terms, received = b.paymentFlow === 'B' ? 0 : await netPaid(q, b.id)
+    // Moving a late booking to a far date must not turn it into an early one, and its fee is not given back.
+    const early = !b.movedLate && this.hoursLeft(b, this.clock.now()) >= st.freeCancelHours
+    const fees = totals(b.lines.filter((l) => l.kind === 'fee'), b.gstPct).total, keep = by === 'admin' ? 0 : Math.max(0, fees - Math.max(0, b.total - received))
+    const paid = Math.max(0, received - keep)
     let pct: number, rule: string
     if (by === 'admin') [pct, rule] = [100, 'Cancelled by our team: full refund.']
-    else if (['awaiting_vendor', 'new', 'unpaid'].includes(b.status)) [pct, rule] = b.status === 'awaiting_vendor' ? [100, 'No vendor is available: full refund.'] : early ? [100, 'Full refund.'] : [st.lateCancelRefundPct, '']
+    else if (['awaiting_vendor', 'new', 'unpaid'].includes(b.status)) [pct, rule] = b.status === 'awaiting_vendor' && !b.movedLate ? [100, 'No vendor is available: full refund.'] : early ? [100, 'Full refund.'] : [st.lateCancelRefundPct, '']
     else if (b.status === 'offered') [pct, rule] = [early ? 100 : st.lateCancelRefundPct, '']
     else [pct, rule] = [early ? st.afterAcceptRefundPct : Math.min(st.afterAcceptRefundPct, st.lateCancelRefundPct), '']
-    const adj = await this.latestAdjustment(q, b.id)
+    const adj = await this.latestAdjustment(q, b)
     if (by === 'customer' && adj && (adj.status === 'rejected' || b.status === 'price_pending')) [pct, rule] = [Math.max(pct, st.afterAcceptRefundPct), `The vendor changed the price: at least ${st.afterAcceptRefundPct}% refund.`]
+    if (!rule && b.movedLate) rule = `Rescheduled less than ${st.freeCancelHours} hours before the first slot: ${pct}% refund.`
     if (!rule) rule = pct === 100 ? `${st.freeCancelHours} hours or more before the slot: full refund.` : `${early ? 'A vendor has already accepted' : `Less than ${st.freeCancelHours} hours before the slot`}: ${pct}% refund.`
     if (!paid) rule = 'Nothing has been charged, so there is nothing to refund.'
     // Whole rupees, never more than was paid.
     return { pct, amount: Math.min(paid, Math.round((paid * pct) / 10000) * 100), paid, rule }
   }
   private async canCustomerCancel(q: Q, b: Booking) {
-    return ['unpaid', 'new', 'offered', 'accepted', 'assigned', 'on_the_way', 'awaiting_vendor', 'price_pending'].includes(b.status) || (b.status === 'in_progress' && (await this.latestAdjustment(q, b.id))?.status === 'rejected')
+    return ['unpaid', 'new', 'offered', 'accepted', 'assigned', 'on_the_way', 'awaiting_vendor', 'price_pending'].includes(b.status) || (b.status === 'in_progress' && (await this.latestAdjustment(q, b))?.status === 'rejected')
   }
   async cancelPreview(customerId: string, number: string) {
     const [b] = await this.db.select().from(s.bookings).where(and(eq(s.bookings.number, number), eq(s.bookings.customerId, customerId)))
     if (!b) throw notFound('Booking')
     return { allowed: await this.canCustomerCancel(this.db, b), ...(await this.refundQuote(this.db, b, 'customer')) }
   }
-  cancel(actor: Actor, number: string, reason: string, by: 'customer' | 'admin', customerId?: string) {
+  cancel(actor: Actor, number: string, reason: string, by: 'customer' | 'admin', customerId?: string, expectedRefund?: number) {
     return this.db.transaction(async (tx) => {
       const b = await this.lock(tx, number, { customerId }), now = this.clock.now()
       if (by === 'customer' ? !(await this.canCustomerCancel(tx, b)) : CLOSED.includes(b.status)) throw conflict('This booking can no longer be cancelled.')
       const r = await this.refundQuote(tx, b, by)
+      if (expectedRefund !== undefined && expectedRefund !== r.amount) throw conflict(`Your refund is now ${rupees(r.amount)}. Check it and confirm again.`)
       if (b.status === 'offered' || b.status === 'accepted') await this.closeOffer(tx, b, 'withdrawn', 'Booking cancelled')
       const next = await transition(tx, now, actor, b, 'cancelled', 'cancelled', reason, { cancelledAt: now, cancel: { reason, by, refund: r.amount, refundPct: r.pct }, paymentStatus: r.amount ? 'refund_pending' : r.paid ? 'paid' : 'none', unpaidUntil: null, acceptBy: null, assignBy: null, needsAttention: null })
       if (r.amount) await this.refundExtra(tx, next, r.amount, r.rule.replace(/\.$/, ''))
@@ -342,17 +376,17 @@ export class WorkflowService {
     })
   }
   private static MOVABLE = ['new', 'offered', 'accepted', 'assigned', 'awaiting_vendor']
-  private async rescheduleQuote(q: Q, b: Booking) {
-    const st = await this.catalog.settings(q), free = b.status === 'awaiting_vendor' || this.hoursLeft(b, this.clock.now()) >= st.freeRescheduleHours
+  private rescheduleQuote(b: Booking) {
+    const st = b.terms, free = b.status === 'awaiting_vendor' || this.hoursLeft(b, this.clock.now()) >= st.freeRescheduleHours
     const fee = free ? 0 : st.rescheduleFee
     return { fee, feeWithGst: fee ? totals([{ kind: 'fee', label: '', qty: 1, unit: '', rate: fee, amount: fee }], b.gstPct).total : 0, freeHours: st.freeRescheduleHours }
   }
   async reschedulePreview(customerId: string, number: string) {
     const [b] = await this.db.select().from(s.bookings).where(and(eq(s.bookings.number, number), eq(s.bookings.customerId, customerId)))
     if (!b) throw notFound('Booking')
-    return { allowed: WorkflowService.MOVABLE.includes(b.status), ...(await this.rescheduleQuote(this.db, b)) }
+    return { allowed: WorkflowService.MOVABLE.includes(b.status), ...this.rescheduleQuote(b) }
   }
-  async reschedule(actor: Actor, customerId: string, number: string, date: string, slot: number) {
+  async reschedule(actor: Actor, customerId: string, number: string, date: string, slot: number, expectedFee?: number) {
     const now = this.clock.now(), start = slotStart(date, slot)
     if (start <= now || start.getTime() > now.getTime() + 90 * 1440 * MIN) throw bad('Choose a future slot within the next 90 days.')
     try {
@@ -360,12 +394,14 @@ export class WorkflowService {
         let b = await this.lock(tx, number, { customerId })
         if (!WorkflowService.MOVABLE.includes(b.status)) throw conflict('This booking can no longer be rescheduled.')
         if (b.date === date && b.slot === slot) throw bad('Choose a different slot.')
-        const { fee } = await this.rescheduleQuote(tx, b), before = when(b)
+        const { fee, feeWithGst } = this.rescheduleQuote(b), before = when(b)
+        if (expectedFee !== undefined && expectedFee !== feeWithGst) throw conflict(`The fee for this change is now ${rupees(feeWithGst)}. Check it and confirm again.`)
+        const movedLate = b.movedLate || (b.status !== 'awaiting_vendor' && this.hoursLeft(b, now) < b.terms.freeCancelHours)
         if (fee) b = await this.setLines(tx, b, { kind: 'fee', label: 'Late reschedule fee', qty: 1, unit: 'fee', rate: fee, amount: fee })
         const busy = b.employeeId ? await tx.select({ id: s.bookings.id }).from(s.bookings).where(and(eq(s.bookings.employeeId, b.employeeId), eq(s.bookings.date, date), eq(s.bookings.slot, slot), ne(s.bookings.id, b.id), inArray(s.bookings.status, ACTIVE_JOB))) : []
         const keep = b.status === 'assigned' && !busy.length
         // A new round lets vendors who could not do the old slot be offered the new one.
-        ;[b] = await tx.update(s.bookings).set({ date, slot, reschedules: b.reschedules + 1, ...(keep ? {} : { employeeId: null }) }).where(eq(s.bookings.id, b.id)).returning()
+        ;[b] = await tx.update(s.bookings).set({ date, slot, movedLate, reschedules: b.reschedules + 1, ...(keep ? {} : { employeeId: null }) }).where(eq(s.bookings.id, b.id)).returning()
         await logActivity(tx, now, actor, { action: 'rescheduled', bookingId: b.id, vendorId: b.vendorId, note: `${before} to ${when(b)}${fee ? `, fee ${rupees(fee)}` : ''}` })
         if (keep) { await this.toVendor(tx, b.vendorId!, 'Order rescheduled', `${b.number} moved to ${when(b)}.`, '/vendor/calendar'); return b }
         if (b.vendorId) {
@@ -391,6 +427,10 @@ export class WorkflowService {
       if (b.vendorId === vendorId && ['offered', 'accepted'].includes(b.status)) throw bad('This vendor already has the order.')
       if (b.vendorId) {
         await this.closeOffer(tx, b, 'withdrawn', 'Reassigned by the platform team')
+        // Unanswered quotes belong to the vendor who is leaving.
+        const gone = { status: 'withdrawn' as const, respondedAt: this.clock.now() }
+        await tx.update(s.priceAdjustments).set(gone).where(and(eq(s.priceAdjustments.bookingId, b.id), eq(s.priceAdjustments.status, 'pending')))
+        await tx.update(s.repairQuotes).set(gone).where(and(eq(s.repairQuotes.bookingId, b.id), eq(s.repairQuotes.status, 'pending')))
         if (b.vendorId !== vendorId) await this.toVendor(tx, b.vendorId, 'Order reassigned', `${b.number} was moved to another vendor by our team.`)
       }
       return this.offerTo(tx, actor, b, vendorId, c.distance, await this.catalog.settings(tx), 'reassigned', `Chosen by admin: ${c.name}`)

@@ -13,7 +13,7 @@ export type BookingStatus =
   | 'price_pending' | 'completed' | 'invoiced' | 'cancelled' | 'expired' | 'awaiting_vendor'
 export type PaymentStatus = 'pending' | 'paid' | 'pay_later' | 'refund_pending' | 'refunded' | 'partial_refund' | 'none'
 export type BookingItem = { serviceId: string; qty: number; equipment: string; size?: string; bundle?: { serviceId: string; count: number }[] }
-export type PriceLine = { label: string; qty: number; unit: string; rate: number; amount: number; kind: 'item' | 'adjustment' | 'repair' | 'fee' }
+export type PriceLine = { serviceId?: string; label: string; qty: number; unit: string; rate: number; amount: number; kind: 'item' | 'adjustment' | 'repair' | 'fee' }
 export type Settings = {
   commissionMode: 'global' | 'service' | 'vendor'; commissionRate: number
   serviceRates: Record<string, number>; vendorRates: Record<string, number>; commissionOnRepairs: boolean
@@ -21,6 +21,9 @@ export type Settings = {
   unpaidHoldMin: number; freeRescheduleHours: number; rescheduleFee: number
   freeCancelHours: number; lateCancelRefundPct: number; afterAcceptRefundPct: number; ratesConfirmed: boolean
 }
+
+/** The rules a customer agreed to when booking. Later settings changes do not touch them. */
+export type Terms = Pick<Settings, 'freeRescheduleHours' | 'rescheduleFee' | 'freeCancelHours' | 'lateCancelRefundPct' | 'afterAcceptRefundPct'>
 
 // ---------- access ----------
 export const users = pgTable('users', {
@@ -103,7 +106,8 @@ export const bookings = pgTable('bookings', {
   gstin: text('gstin').notNull().default(''), notes: text('notes').notNull().default(''),
   status: text('status').$type<BookingStatus>().notNull(), paymentStatus: text('payment_status').$type<PaymentStatus>().notNull(), paymentFlow: text('payment_flow').$type<'A' | 'B'>().notNull(),
   lines: jsonb('lines').$type<PriceLine[]>().notNull(), gstPct: doublePrecision('gst_pct').notNull(), base: paise('base').notNull(), gst: paise('gst').notNull(), total: paise('total').notNull(),
-  commissionPct: doublePrecision('commission_pct'), vendorId: uuid('vendor_id').references(() => vendors.id), employeeId: uuid('employee_id').references(() => employees.id), offerId: uuid('offer_id'),
+  terms: jsonb('terms').$type<Terms>().notNull(), movedLate: boolean('moved_late').notNull().default(false),
+  commissionPct: doublePrecision('commission_pct'), commissionOnRepairs: boolean('commission_on_repairs'), vendorId: uuid('vendor_id').references(() => vendors.id), employeeId: uuid('employee_id').references(() => employees.id), offerId: uuid('offer_id'),
   unpaidUntil: at('unpaid_until'), acceptBy: at('accept_by'), assignBy: at('assign_by'),
   acceptedAt: at('accepted_at'), assignedAt: at('assigned_at'), startedAt: at('started_at'), completedAt: at('completed_at'),
   completion: jsonb('completion').$type<{ checklist: string[]; notes: string }>(), cancel: jsonb('cancel').$type<{ reason: string; by: string; refund: number; refundPct: number }>(), cancelledAt: at('cancelled_at'),
@@ -119,11 +123,11 @@ export const bookingOffers = pgTable('booking_offers', {
 }, (t) => [index().on(t.bookingId), index().on(t.vendorId)])
 export const priceAdjustments = pgTable('price_adjustments', {
   id: id(), bookingId: uuid('booking_id').notNull().references(() => bookings.id), originalBase: paise('original_base').notNull(), newBase: paise('new_base').notNull(),
-  reason: text('reason').notNull(), details: text('details').notNull().default(''), status: text('status').$type<'pending' | 'approved' | 'rejected'>().notNull().default('pending'), createdAt: at('created_at').notNull(), respondedAt: at('responded_at'),
+  reason: text('reason').notNull(), details: text('details').notNull().default(''), status: text('status').$type<'pending' | 'approved' | 'rejected' | 'withdrawn'>().notNull().default('pending'), createdAt: at('created_at').notNull(), respondedAt: at('responded_at'),
 }, (t) => [index().on(t.bookingId)])
 export const repairQuotes = pgTable('repair_quotes', {
   id: id(), bookingId: uuid('booking_id').notNull().references(() => bookings.id), amount: paise('amount').notNull(), description: text('description').notNull(),
-  status: text('status').$type<'pending' | 'approved' | 'declined'>().notNull().default('pending'), createdAt: at('created_at').notNull(), respondedAt: at('responded_at'),
+  status: text('status').$type<'pending' | 'approved' | 'declined' | 'withdrawn'>().notNull().default('pending'), createdAt: at('created_at').notNull(), respondedAt: at('responded_at'),
 }, (t) => [index().on(t.bookingId), uniqueIndex('one_pending_repair').on(t.bookingId).where(sql`${t.status} = 'pending'`)])
 export const jobPhotos = pgTable('job_photos', { id: id(), bookingId: uuid('booking_id').notNull().references(() => bookings.id), mime: text('mime').notNull(), storageKey: text('storage_key').notNull(), createdAt: createdAt() }, (t) => [index().on(t.bookingId)])
 

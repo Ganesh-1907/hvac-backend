@@ -18,7 +18,7 @@ export class InvoicesService {
     const [v] = await tx.select().from(s.vendors).where(eq(s.vendors.id, b.vendorId!))
     const [city] = await tx.select().from(s.cities).where(eq(s.cities.id, b.cityId))
     const settings = await this.catalog.settings(tx)
-    const pct = b.commissionPct ?? commissionPct(settings, b), commission = commissionFor(b, pct, settings.commissionOnRepairs)
+    const pct = b.commissionPct ?? commissionPct(settings, b), commission = commissionFor(b, pct, b.commissionOnRepairs ?? settings.commissionOnRepairs)
     // GST place of supply is the site. The first two GSTIN digits are the vendor's state.
     const local = v.gstin.slice(0, 2) === city.stateCode, cgst = local ? Math.floor(b.gst / 2) : 0
     // The counter row stays locked until this transaction ends, so numbers have no gaps or repeats.

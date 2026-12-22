@@ -50,6 +50,7 @@ test('two paid orders: the extra one goes back', async () => {
 })
 test('a lower price refunds the difference', async () => {
   const c = await t.customer(), v = await t.vendor('v@v.in'), n = await f.assigned(c, v)
+  await f.act(v, n, 'on-the-way').expect(200)
   await f.act(v, n, 'adjustment', { newBase: 500000, reason: 'Fewer units' }).expect(200)
   await c.post(`/api/bookings/${n}/adjustment/respond`).send({ approve: true }).expect(200).expect((r) => expect(r.body).toMatchObject({ status: 'in_progress', total: 590000, amountDue: 0 }))
   expect(await t.db.select().from(s.refunds)).toMatchObject([{ amount: 991200 - 590000 }])

@@ -6,7 +6,7 @@ import { DB, type Db } from '../db/db.js'
 import * as s from '../db/schema.js'
 import { amountDue } from '../payments/ledger.js'
 import { MatchingService } from './matching.service.js'
-import { ACTIVE_JOB, type Booking } from './state-machine.js'
+import { ACTIVE_JOB, type Booking, isCurrent } from './state-machine.js'
 
 const employee = aliasedTable(s.employees, 'employee')
 const PAGE = 50
@@ -33,7 +33,7 @@ export class ViewsService {
       this.db.select().from(s.jobPhotos).where(eq(s.jobPhotos.bookingId, b.id)).orderBy(asc(s.jobPhotos.createdAt)), amountDue(this.db, b),
     ])
     const clean = <X extends { bookingId: string }>({ bookingId: _, ...x }: X) => x
-    return { items: b.items, lines: b.lines, address: b.address, notes: b.notes, completion: b.completion, cancel: b.cancel, reschedules: b.reschedules, startedAt: b.startedAt, amountDue: due, adjustment: adj[0] ? clean(adj[0]) : null, repairs: repairs.map(clean), photos: photos.map((p) => ({ id: p.id, url: this.storage.link(p.storageKey, p.mime) })) }
+    return { items: b.items, lines: b.lines, address: b.address, notes: b.notes, completion: b.completion, cancel: b.cancel, reschedules: b.reschedules, startedAt: b.startedAt, amountDue: due, adjustment: adj[0] && isCurrent(adj[0], b) ? clean(adj[0]) : null, repairs: repairs.map(clean), photos: photos.map((p) => ({ id: p.id, url: this.storage.link(p.storageKey, p.mime) })) }
   }
 
   // ---------- customer ----------
@@ -41,7 +41,7 @@ export class ViewsService {
   async customerDetail(customerId: string, number: string) {
     const [r] = await this.base(and(eq(s.bookings.number, number), eq(s.bookings.customerId, customerId)))
     if (!r) throw notFound('Booking')
-    const { b } = r, known = !!r.vendor && !['offered', 'awaiting_vendor'].includes(b.status)
+    const { b } = r, known = !!r.vendor && !!b.acceptedAt
     const log = await this.db.select({ at: s.activityLog.at, action: s.activityLog.action, to: s.activityLog.to }).from(s.activityLog).where(and(eq(s.activityLog.bookingId, b.id), or(isNotNull(s.activityLog.to), inArray(s.activityLog.action, ['rescheduled', 'payment received', 'refund started', 'technician changed'])))).orderBy(asc(s.activityLog.at))
     const refunds = await this.db.select({ amount: s.refunds.amount, reason: s.refunds.reason, status: s.refunds.status, createdAt: s.refunds.createdAt }).from(s.refunds).where(eq(s.refunds.bookingId, b.id)).orderBy(asc(s.refunds.createdAt))
     return { ...this.common(r), ...(await this.extras(b)), paymentStatus: b.paymentStatus, unpaidUntil: b.unpaidUntil, contactName: b.contactName, contactPhone: b.contactPhone, gstin: b.gstin, vendor: known ? { name: r.vendor!.name, rating: r.vendor!.rating, mobile: r.vendor!.mobile } : null, technician: known && r.tech ? r.tech : null, timeline: log, refunds }
@@ -49,7 +49,7 @@ export class ViewsService {
 
   // ---------- vendor ----------
   private vendorCommon(r: Awaited<ReturnType<ViewsService['base']>>[number]) {
-    const { b } = r, accepted = b.status !== 'offered'
+    const { b } = r, accepted = !!b.acceptedAt
     // Contact details are shared only once the vendor has taken the order.
     return { ...this.common(r), companyName: accepted ? b.companyName : null, acceptBy: b.acceptBy, assignBy: b.assignBy, commissionPct: r.invoice?.commissionPct ?? b.commissionPct, commission: r.invoice?.commission ?? null, contact: accepted ? { name: b.contactName, phone: b.contactPhone, address: b.address } : null }
   }
@@ -64,7 +64,7 @@ export class ViewsService {
     if (!r) throw notFound('Order')
     const x = await this.extras(r.b)
     const [o] = r.b.offerId ? await this.db.select({ km: s.bookingOffers.distanceKm }).from(s.bookingOffers).where(eq(s.bookingOffers.id, r.b.offerId)) : []
-    return { ...this.vendorCommon(r), ...x, address: r.b.status === 'offered' ? null : x.address, distanceKm: o?.km ?? null }
+    return { ...this.vendorCommon(r), ...x, address: r.b.acceptedAt ? x.address : null, distanceKm: o?.km ?? null }
   }
   async calendar(vendorId: string, from: string, to: string) {
     const rows = await this.base(and(eq(s.bookings.vendorId, vendorId), gte(s.bookings.date, from), lte(s.bookings.date, to), inArray(s.bookings.status, ['accepted', ...ACTIVE_JOB, 'completed', 'invoiced'])), 1000)

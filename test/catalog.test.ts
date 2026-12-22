@@ -53,7 +53,7 @@ test('bad quantities and sizes are refused', async () => {
   await quote('offices', []).expect(400)
 })
 test('commission modes', () => {
-  const b = { items: [{ serviceId: 'ahu', qty: 1, equipment: '' }], vendorId: 'v1' }, S = DEFAULT_SETTINGS
+  const b = { lines: [{ kind: 'item' as const, serviceId: 'ahu', label: '', qty: 1, unit: '', rate: 100, amount: 100 }], vendorId: 'v1' }, S = DEFAULT_SETTINGS
   expect(commissionFor({ lines: [], base: 1000000 }, commissionPct(S, b), true)).toBe(120000)
   expect(commissionPct({ ...S, commissionMode: 'service', serviceRates: { ahu: 9 } }, b)).toBe(9)
   expect(commissionPct({ ...S, commissionMode: 'service' }, b)).toBe(12)

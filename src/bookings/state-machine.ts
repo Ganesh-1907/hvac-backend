@@ -21,6 +21,8 @@ export const ALLOWED: Record<BookingStatus, BookingStatus[]> = {
 }
 /** Statuses in which a technician is committed to the slot. */
 export const ACTIVE_JOB: BookingStatus[] = ['assigned', 'on_the_way', 'in_progress', 'price_pending']
+/** A price change belongs to the vendor who sent it. After a reassignment it no longer counts. */
+export const isCurrent = (a: { createdAt: Date }, b: Booking) => !!b.acceptedAt && a.createdAt >= b.acceptedAt
 export const CLOSED: BookingStatus[] = ['completed', 'invoiced', 'cancelled', 'expired']
 
 /** The only place a booking's status changes. Call it with the booking row locked. */

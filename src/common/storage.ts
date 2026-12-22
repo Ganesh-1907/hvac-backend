@@ -9,6 +9,8 @@ import { env } from './env.js'
 import { bad, notFound } from './errors.js'
 import { Clock } from './time.js'
 
+const BLOCK = 5 * 60_000
+const isPhoto = (key: string) => key.startsWith('jobs/')
 export const MAX_FILE = 10 * 1024 * 1024
 const KINDS = { pdf: 'application/pdf', jpg: 'image/jpeg', png: 'image/png' } as const
 /** Reads the file's first bytes, because names and browser-sent types can lie. */
@@ -42,9 +44,10 @@ export class Storage {
     return readFile(path.resolve(env().UPLOAD_DIR, key))
   }
   private sign(data: string) { return createHmac('sha256', env().APP_SECRET).update(`file:${data}`).digest('base64url') }
-  /** A private link that works for 5 minutes. */
+  /** A private link that works for 5 minutes. Job photo links last up to 10 and stay the same within each 5-minute block, so screens that refresh do not download them again. */
   link(key: string, mime: string) {
-    const data = Buffer.from(JSON.stringify([key, mime, this.clock.now().getTime() + 5 * 60_000])).toString('base64url')
+    const now = this.clock.now().getTime()
+    const data = Buffer.from(JSON.stringify([key, mime, isPhoto(key) ? (Math.floor(now / BLOCK) + 2) * BLOCK : now + BLOCK])).toString('base64url')
     return `/api/files/${data}.${this.sign(data)}`
   }
   open(token: string) {
@@ -64,6 +67,6 @@ export class FilesController {
     const f = this.storage.open(token)
     const body = await this.storage.read(f.key)
     // The link itself is the key, and the mobile app loads photos from another address.
-    res.set({ 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Type': f.mime, 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline', 'Content-Security-Policy': "default-src 'none'; sandbox" }).send(body)
+    res.set({ 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Type': f.mime, 'Cache-Control': isPhoto(f.key) ? 'private, max-age=300' : 'private, no-store', 'Content-Disposition': 'inline', 'Content-Security-Policy': "default-src 'none'; sandbox" }).send(body)
   }
 }

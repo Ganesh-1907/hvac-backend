@@ -74,7 +74,7 @@ export class AuthService {
     })
   }
 
-  private async useOtp(email: string, purpose: 'signup' | 'reset', code: string) {
+  private async useOtp(email: string, purpose: 'signup' | 'reset', code: string, check?: (u: typeof s.users.$inferSelect) => Promise<void>) {
     const wrong = () => bad('That code is wrong or has expired.', { code: 'That code is wrong or has expired.' })
     const [u] = await this.db.select().from(s.users).where(eq(s.users.email, email))
     if (!u) throw wrong()
@@ -83,14 +83,18 @@ export class AuthService {
     const [otp] = await this.db.update(s.otps).set({ attempts: sql`${s.otps.attempts} + 1` })
       .where(and(eq(s.otps.userId, u.id), eq(s.otps.purpose, purpose), isNull(s.otps.usedAt), gt(s.otps.expiresAt, now), lt(s.otps.attempts, 5))).returning()
     if (!otp || !same(otp.codeHash, sha(`${u.id}:${code}`))) throw wrong()
+    await check?.(u)
     const used = await this.db.update(s.otps).set({ usedAt: now }).where(and(eq(s.otps.id, otp.id), isNull(s.otps.usedAt))).returning()
     if (!used.length) throw wrong()
     return u
   }
 
-  async verifySignup(email: string, code: string, client: Client) {
-    const u = await this.useOtp(email, 'signup', code)
-    await this.db.update(s.users).set({ emailVerifiedAt: this.clock.now() }).where(eq(s.users.id, u.id))
+  async verifySignup(email: string, code: string, password: string, client: Client) {
+    // Until the code is used, anyone can sign up again with this email. The password shows the details are still this person's.
+    const replaced = () => bad('Your signup details were changed. Go back and sign up again.')
+    const u = await this.useOtp(email, 'signup', code, async (x) => { if (!(await verify(x.passwordHash, password))) throw replaced() })
+    const done = await this.db.update(s.users).set({ emailVerifiedAt: this.clock.now() }).where(and(eq(s.users.id, u.id), eq(s.users.passwordHash, u.passwordHash))).returning()
+    if (!done.length) throw replaced()
     return this.startSession(this.db, u.id, client)
   }
   async resetPassword(email: string, code: string, password: string) {

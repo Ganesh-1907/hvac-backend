@@ -24,8 +24,8 @@ export class AuthController {
   @Public() @Post('register/customer') async customer(@Body() b: unknown, @Ip() ip: string) { await this.auth.register('customer', parse(register, b), ip); return { ok: true } }
   @Public() @Post('register/vendor') async vendor(@Body() b: unknown, @Ip() ip: string) { await this.auth.register('vendor', parse(register, b), ip); return { ok: true } }
   @Public() @Post('verify-otp') @HttpCode(200) async verify(@Body() b: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const d = parse(z.object({ email: zEmail, code }), b)
-    return this.reply(req, res, await this.auth.verifySignup(d.email, d.code, clientOf(req)))
+    const d = parse(z.object({ email: zEmail, code, password: z.string().min(1, 'Enter your password.').max(200) }), b)
+    return this.reply(req, res, await this.auth.verifySignup(d.email, d.code, d.password, clientOf(req)))
   }
   @Public() @Post('resend-otp') @HttpCode(200) async resend(@Body() b: unknown) { await this.auth.sendOtp(parse(z.object({ email: zEmail }), b).email, 'signup', true); return { ok: true } }
   @Public() @Post('login') @HttpCode(200) async login(@Body() b: unknown, @Ip() ip: string, @Req() req: Request, @Res({ passthrough: true }) res: Response) {

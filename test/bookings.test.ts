@@ -149,6 +149,7 @@ test('suspension moves upcoming jobs and flags the one in progress', async () =>
 test('first visit price change and repairs', async () => {
   const c = await t.customer(), v = await t.vendor('v@v.in'), n = await f.assigned(c, v)
   const propose = (newBase: number) => f.act(v, n, 'adjustment', { newBase, reason: 'More units found' })
+  await f.act(v, n, 'on-the-way').expect(200)
   await propose(1000000).expect(200)
   await f.act(v, n, 'start').expect(409)
   await propose(1100000).expect(409)

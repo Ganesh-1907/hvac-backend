@@ -99,6 +99,7 @@ POST /api/vendor/employees vendor
 POST /api/vendor/employees/:id/active vendor
 POST /api/vendor/orders/:n/accept vendor
 POST /api/vendor/orders/:n/adjustment vendor
+POST /api/vendor/orders/:n/withdraw-quote vendor
 POST /api/vendor/orders/:n/assign vendor
 POST /api/vendor/orders/:n/complete vendor
 POST /api/vendor/orders/:n/on-the-way vendor
