@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "module": "NodeNext", "moduleResolution": "NodeNext", "lib": ["ES2023"],
+    "strict": true, "noUncheckedIndexedAccess": false, "esModuleInterop": true, "skipLibCheck": true,
+    "experimentalDecorators": true, "emitDecoratorMetadata": true, "resolveJsonModule": true,
+    "outDir": "dist", "types": ["node", "multer", "vitest/globals"]
+  },
+  "include": ["src", "test"]
+}
