@@ -63,6 +63,7 @@ export class FilesController {
   @Public() @Get(':token') async get(@Param('token') token: string, @Res() res: Response) {
     const f = this.storage.open(token)
     const body = await this.storage.read(f.key)
-    res.set({ 'Content-Type': f.mime, 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline', 'Content-Security-Policy': "default-src 'none'; sandbox" }).send(body)
+    // The link itself is the key, and the mobile app loads photos from another address.
+    res.set({ 'Cross-Origin-Resource-Policy': 'cross-origin', 'Content-Type': f.mime, 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline', 'Content-Security-Policy': "default-src 'none'; sandbox" }).send(body)
   }
 }

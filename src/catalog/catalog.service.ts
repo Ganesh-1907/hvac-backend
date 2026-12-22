@@ -31,8 +31,8 @@ export class CatalogService {
 
   async settings(q: Q = this.db) { return (await q.select().from(s.settings).where(eq(s.settings.id, 1)))[0].data }
   async publicSettings() {
-    const { paymentFlow, gstPct, ratesConfirmed, freeRescheduleHours, freeCancelHours, rescheduleFee, afterAcceptRefundPct, lateCancelRefundPct, defaultRadiusKm } = await this.settings()
-    return { paymentFlow, gstPct, ratesConfirmed, freeRescheduleHours, freeCancelHours, rescheduleFee, afterAcceptRefundPct, lateCancelRefundPct, defaultRadiusKm }
+    const { paymentFlow, gstPct, ratesConfirmed, acceptWindowMin, assignmentWindowMin, freeRescheduleHours, freeCancelHours, rescheduleFee, afterAcceptRefundPct, lateCancelRefundPct, defaultRadiusKm } = await this.settings()
+    return { paymentFlow, gstPct, ratesConfirmed, acceptWindowMin, assignmentWindowMin, freeRescheduleHours, freeCancelHours, rescheduleFee, afterAcceptRefundPct, lateCancelRefundPct, defaultRadiusKm }
   }
   async updateSettings(actor: Actor, patch: z.infer<typeof settingsPatch>) {
     return this.db.transaction(async (tx) => {

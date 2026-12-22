@@ -17,6 +17,11 @@ Plan: `docs/PLAN.md`. Tick a task only when its tests pass and it is pushed.
 - **A vendor sees the customer's phone and address only after accepting.**
 - **Booking value in reports** counts confirmed bookings by creation day (IST). Actual amount counts invoices by invoice day.
 
+- **The answer to a price change moves the job to "in progress"**, because the vendor is already on site.
+- **Charts show one measure each**, with a table beside them, instead of mixed charts.
+- **The vendor's contact person becomes the first technician** on approval, so orders can start at once.
+- **`/help` replaces the prototype guide**, and the vendor sign-up page is now `/signup?role=vendor`.
+
 ## Tasks
 - [x] 1 Project setup
 - [x] 2 Login, OTP, sessions, roles
@@ -31,13 +36,15 @@ Plan: `docs/PLAN.md`. Tick a task only when its tests pass and it is pushed.
 - [x] 11 Invoices, commission, settlement
 - [x] 12 Notifications and feedback
 - [x] 13 Reports
-- [ ] 14 Frontend API and login
-- [ ] 15 Customer booking
-- [ ] 16 Customer tracking
-- [ ] 17 Vendor panel
-- [ ] 18 Admin operations
-- [ ] 19 Admin reports
-- [ ] 20 Remove prototype code
-- [ ] 20A Guided tour
-- [ ] 21 End-to-end and security
-- [ ] 22 Deployment
+- [x] 14 Frontend API and login
+- [x] 15 Customer booking
+- [x] 16 Customer tracking
+- [x] 17 Vendor panel
+- [x] 18 Admin operations
+- [x] 19 Admin reports
+- [x] 20 Remove prototype code
+- [x] 20A Guided tour
+- [x] 21 End-to-end and security
+- [x] 22 Deployment
+
+**Waiting on the founder:** Razorpay test keys, email account, hosting accounts, final rate card, CA check of invoices. Real Razorpay, real email, S3 storage, the Docker image and real phones are not tested yet.

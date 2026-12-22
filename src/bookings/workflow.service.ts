@@ -5,7 +5,7 @@ import { CatalogService } from '../catalog/catalog.service.js'
 import { commissionPct, priceItems, totals } from '../catalog/pricing.js'
 import { AppError, bad, conflict, notFound } from '../common/errors.js'
 import { rupees } from '../common/money.js'
-import { Clock, SLOTS, slotStart } from '../common/time.js'
+import { dayName, Clock, SLOTS, slotStart } from '../common/time.js'
 import { DB, type Db, isUniqueError, type Q, type Tx } from '../db/db.js'
 import * as s from '../db/schema.js'
 import type { BookingItem, PriceLine, Settings } from '../db/schema.js'
@@ -18,7 +18,7 @@ import { ACTIVE_JOB, type Booking, CLOSED, transition } from './state-machine.js
 export const CHECKLIST = ['Equipment isolated safely before work', 'Service performed as per scope', 'Area cleaned after work', 'Readings recorded and shared', 'Customer walkthrough done']
 const MIN = 60_000
 const at = (now: Date, minutes: number) => new Date(now.getTime() + minutes * MIN)
-const when = (b: { date: string; slot: number }) => `${b.date}, ${SLOTS[b.slot].label}`
+const when = (b: { date: string; slot: number }) => `${dayName(b.date)}, ${SLOTS[b.slot].label}`
 export type NewBooking = { sectorId: string; items: BookingItem[]; cityId: string; localityId: string; address: string; date: string; slot: number; companyName: string; contactName: string; contactPhone: string; gstin: string; notes: string }
 
 @Injectable()

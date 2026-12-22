@@ -16,4 +16,4 @@ COPY --from=build --chown=node:node /app/package.json ./
 RUN mkdir uploads && chown node:node uploads
 USER node
 EXPOSE 4000
-CMD ["sh", "-c", "node dist/db/migrate.js && node dist/db/seed.js && exec node dist/main.js"]
+CMD ["sh", "-c", "node dist/db/migrate.js && node dist/db/seed.js && { [ -z \"$TEST_ACCOUNTS_PASSWORD\" ] || node dist/db/seed-test-accounts.js; } && exec node dist/main.js"]
