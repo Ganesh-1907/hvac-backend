@@ -102,15 +102,18 @@ export class WorkflowService {
     const now = this.clock.now(), acceptBy = at(now, settings.acceptWindowMin)
     const [o] = await tx.insert(s.bookingOffers).values({ bookingId: b.id, vendorId, round: b.reschedules, status: 'offered', distanceKm, offeredAt: now }).returning()
     const next = await transition(tx, now, actor, b, 'offered', action, note, { vendorId, offerId: o.id, employeeId: null, acceptBy, assignBy: null, acceptedAt: null, assignedAt: null, commissionPct: null, needsAttention: null })
+    // Only when the customer already knew the old vendor. A move they asked for needs no news.
+    if (b.vendorId && b.vendorId !== vendorId && b.acceptedAt && action !== 'rematched') await this.toCustomer(tx, next, 'Vendor changed', `Your vendor for ${b.number} is no longer available. We have asked another vendor and will tell you when they accept.`)
     await this.toVendor(tx, vendorId, 'New order', `${b.number}: ${b.title}, ${b.locality}, ${when(b)}. Respond within ${settings.acceptWindowMin} minutes.`)
     return next
   }
   private async offerNext(tx: Tx, actor: Actor, b: Booking, action: string, note = ''): Promise<Booking> {
-    const best = (await this.matching.candidates(tx, b)).find((c) => c.eligible)
+    const late = slotStart(b.date, b.slot) <= this.clock.now()
+    const best = late ? undefined : (await this.matching.candidates(tx, b)).find((c) => c.eligible)
     if (best) return this.offerTo(tx, actor, b, best.vendorId, best.distance, await this.catalog.settings(tx), action, note)
-    const next = await transition(tx, this.clock.now(), actor, b, 'awaiting_vendor', 'awaiting vendor', 'No vendor available in range', { vendorId: null, offerId: null, employeeId: null, acceptBy: null, assignBy: null, commissionPct: null })
-    await this.toAdmins(tx, next, 'Booking needs a vendor', `No vendor is available for ${b.number} (${b.locality}, ${when(b)}).`)
-    await this.toCustomer(tx, next, 'Still looking for a vendor', `No vendor is free for ${b.number} yet. You can reschedule or cancel${b.movedLate ? '' : ' for a full refund'}.`)
+    const next = await transition(tx, this.clock.now(), actor, b, 'awaiting_vendor', 'awaiting vendor', late ? 'The visit time has passed' : 'No vendor available in range', { vendorId: null, offerId: null, employeeId: null, acceptBy: null, assignBy: null, commissionPct: null })
+    await this.toAdmins(tx, next, 'Booking needs a vendor', late ? `The visit time has passed and no vendor took ${b.number} (${b.locality}, ${when(b)}). Call the customer.` : `No vendor is available for ${b.number} (${b.locality}, ${when(b)}).`)
+    await this.toCustomer(tx, next, 'Still looking for a vendor', `${late ? `The visit time has passed and no vendor was found for ${b.number}. We are sorry.` : `No vendor is free for ${b.number} yet.`} You can reschedule or cancel${b.movedLate ? '' : ' for a full refund'}.`)
     return next
   }
 
@@ -325,6 +328,7 @@ export class WorkflowService {
       await logActivity(tx, now, SYSTEM, { action: 'payment received', bookingId: b.id, vendorId: b.vendorId, note: rupees(p.amount) })
       if (['expired', 'cancelled'].includes(b.status)) {
         await this.refundExtra(tx, b, p.amount, 'Payment arrived after the booking was closed', pay.id)
+        await tx.update(s.bookings).set({ paymentStatus: 'refund_pending' }).where(eq(s.bookings.id, b.id))
         await this.toAdmins(tx, b, 'Late payment refunded', `${rupees(p.amount)} arrived after ${b.number} was ${b.status}. A full refund has started.`)
         return 'ok' as const
       }
@@ -335,6 +339,12 @@ export class WorkflowService {
       if (b.vendorId && b.status !== 'unpaid') await this.toVendor(tx, b.vendorId, 'Balance paid', `${b.number}: the customer paid ${rupees(p.amount)}.`)
       return 'ok' as const
     })
+  }
+
+  /** A try that failed at the bank. Nothing changes for the booking, and the customer can pay again. */
+  async paymentFailed(orderId: string, reason: string) {
+    const [b] = await this.db.select({ id: s.bookings.id, vendorId: s.bookings.vendorId }).from(s.payments).innerJoin(s.bookings, eq(s.bookings.id, s.payments.bookingId)).where(eq(s.payments.orderId, orderId))
+    if (b) await logActivity(this.db, this.clock.now(), SYSTEM, { action: 'payment failed', bookingId: b.id, vendorId: b.vendorId, note: reason })
   }
 
   // ---------- cancel and reschedule ----------
@@ -458,7 +468,6 @@ export class WorkflowService {
         flagged++
       } else if (['offered', 'accepted', 'assigned', 'on_the_way'].includes(b.status)) {
         await this.closeOffer(tx, b, 'withdrawn', 'Vendor suspended')
-        await this.toCustomer(tx, b, 'Vendor changed', `Your vendor for ${b.number} is no longer available. We are assigning a new one.`)
         await this.offerNext(tx, SYSTEM, b, 'reassigned', 'Vendor suspended')
         moved++
       }

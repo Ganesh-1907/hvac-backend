@@ -22,6 +22,7 @@ export class PaymentsController {
     const r = (n: number) => n / 100
     return toCsv(rows.map((x) => ({ ...x, billed: r(x.billed), commission: r(x.commission), owedToVendor: r(x.owedToVendor), owedToUs: r(x.owedToUs) })), { vendor: 'Vendor', city: 'City', jobs: 'Jobs', billed: 'Billed (Rs)', commission: 'Commission (Rs)', owedToVendor: 'We owe vendor (Rs)', owedToUs: 'Vendor owes us (Rs)' })
   }
+  @Roles('admin') @Get('admin/settlements') settlements() { return this.pay.settlements() }
   @Roles('admin') @Post('admin/settlements') settle(@Me() me: CurrentUser, @Body() b: unknown) { return this.pay.settle(actorOf(me), parse(z.object({ vendorId: z.uuid(), direction: z.enum(['to_vendor', 'from_vendor']), amount: zPaise, reference: zText('Bank reference', 100, 3), paidOn: zDate }), b)) }
   @Roles('admin') @Post('admin/refunds/:id/retry') @HttpCode(200) retry(@Me() me: CurrentUser, @Param('id') id: string) { return this.pay.retryRefund(actorOf(me), id) }
 }

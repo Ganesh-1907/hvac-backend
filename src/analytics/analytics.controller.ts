@@ -32,14 +32,17 @@ export class AnalyticsService {
       select to_char(p.d, 'YYYY-MM-DD') as period, coalesce(bk.n, 0) as bookings, coalesce(bk.v, 0) as "bookedValue", coalesce(iv.n, 0) as completed, coalesce(iv.t, 0) as actual, coalesce(iv.bs, 0) as revenue, coalesce(iv.c, 0) as commission
       from p left join bk on bk.d = p.d left join iv on iv.d = p.d order by p.d`)
   }
-  async overview(r: Range, period: Period) {
+  async overview(r: Range, period: Period, now: Date) {
+    const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString()
     const series = await this.series(r, period)
-    const [now] = await this.rows<Record<string, number>>(sql`select
+    const [counts] = await this.rows<Record<string, number>>(sql`select
       (select count(*)::int from vendors where status = 'pending') as "vendorRequests", (select count(*)::int from vendors where status = 'approved' and active) as "activeVendors",
       (select count(*)::int from bookings where status = 'awaiting_vendor' or needs_attention is not null) as "needAttention", (select count(*)::int from bookings where status in ('new','offered','accepted','assigned','on_the_way','in_progress','price_pending','awaiting_vendor')) as live,
-      (select count(*)::int from refunds where status = 'failed') as "failedRefunds"`)
+      (select count(*)::int from refunds where status = 'failed') as "failedRefunds",
+      (select count(*)::int from emails where status = 'failed' and created_at > ${ago(7 * 1440)}::timestamptz) as "failedEmails",
+      (select count(*)::int from bookings where (status = 'offered' and accept_by < ${ago(5)}::timestamptz) or (status = 'accepted' and assign_by < ${ago(5)}::timestamptz) or (status = 'unpaid' and unpaid_until < ${ago(5)}::timestamptz)) as "lateJobs"`)
     const sum = (k: 'bookings' | 'bookedValue' | 'completed' | 'actual' | 'revenue' | 'commission') => series.reduce((n, x) => n + x[k], 0)
-    return { series, totals: { bookings: sum('bookings'), bookedValue: sum('bookedValue'), completed: sum('completed'), actual: sum('actual'), revenue: sum('revenue'), commission: sum('commission') }, now }
+    return { series, totals: { bookings: sum('bookings'), bookedValue: sum('bookedValue'), completed: sum('completed'), actual: sum('actual'), revenue: sum('revenue'), commission: sum('commission') }, now: counts }
   }
   network() { return this.rows(sql`select c.id, c.name as city, count(v.id) filter (where v.status in ('approved','suspended'))::int as listed, count(v.id) filter (where v.status = 'approved' and v.active)::int as active, count(v.id) filter (where v.status = 'pending')::int as pending from cities c left join vendors v on v.city_id = c.id group by c.id order by c.sort, c.name`) }
   ranking(cityId?: string) {
@@ -75,13 +78,13 @@ export class AnalyticsController {
   }
   @Roles('vendor') @Get('vendor/analytics') vendor(@Me() me: CurrentUser, @Query() q: unknown) { const r = this.range(q); return this.a.vendor(me.vendorId!, r, r.period) }
   @Roles('admin') @Get('admin/analytics/vendor') oneVendor(@Query() q: unknown) { const r = this.range(q); return this.a.vendor(parse(z.object({ vendorId: z.uuid() }), q).vendorId, r, r.period) }
-  @Roles('admin') @Get('admin/analytics/overview') overview(@Query() q: unknown) { const r = this.range(q); return this.a.overview(r, r.period) }
+  @Roles('admin') @Get('admin/analytics/overview') overview(@Query() q: unknown) { const r = this.range(q); return this.a.overview(r, r.period, this.clock.now()) }
   @Roles('admin') @Get('admin/analytics/turnover') async turnover(@Query() q: unknown, @Res({ passthrough: true }) res: Response) {
     const r = this.range(q), rows = await this.a.series(r, r.period)
     return r.format === 'csv' ? this.csv(res, 'turnover', rows, { period: 'Date', bookings: 'Bookings', bookedValue: 'Booked value (Rs)', completed: 'Jobs completed', actual: 'Actual amount incl. GST (Rs)', revenue: 'Actual amount before GST (Rs)', commission: 'Commission (Rs)' }, ['bookedValue', 'actual', 'revenue', 'commission']) : rows
   }
   @Roles('admin') @Get('admin/analytics/vendor-network') async network(@Query('format') format: string, @Res({ passthrough: true }) res: Response) { const rows = await this.a.network(); return format === 'csv' ? this.csv(res, 'vendor-network', rows, { city: 'City', listed: 'Listed', active: 'Active', pending: 'Waiting for approval' }) : rows }
   @Roles('admin') @Get('admin/analytics/ranking') async ranking(@Query() q: any, @Res({ passthrough: true }) res: Response) { const rows = await this.a.ranking(q.cityId ? String(q.cityId) : undefined); return q.format === 'csv' ? this.csv(res, 'vendor-ranking', rows, { city: 'City', rank: 'Rank', vendor: 'Vendor', jobs: 'Jobs completed', services: 'Services offered', rating: 'Rating', ratings: 'Ratings', acceptanceRate: 'Acceptance %' }) : rows }
-  @Roles('admin') @Get('admin/analytics/customers') async customers(@Query() q: unknown, @Res({ passthrough: true }) res: Response) { const r = this.range(q), rows = await this.a.customers(r); return r.format === 'csv' ? this.csv(res, 'customers', rows, { company: 'Company', bookings: 'Bookings', value: 'Value (Rs)', lastBooking: 'Last booking' }, ['value']) : rows }
+  @Roles('admin') @Get('admin/analytics/customers') async customers(@Query() q: unknown, @Res({ passthrough: true }) res: Response) { const r = this.range(q), rows = await this.a.customers(r); return r.format === 'csv' ? this.csv(res, 'customers', rows, { company: 'Company', bookings: 'Bookings', value: 'Value (Rs)', sectors: 'Sectors', lastBooking: 'Last booking' }, ['value']) : rows }
   @Roles('admin') @Get('admin/activity-log') activity(@Query() q: unknown) { return this.a.activity(parse(z.object({ page: z.coerce.number().int().min(1).default(1) }), q).page) }
 }

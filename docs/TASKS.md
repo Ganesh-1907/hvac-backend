@@ -38,6 +38,15 @@ Plan: `docs/PLAN.md`. Tick a task only when its tests pass and it is pushed.
 - **Suspended vendors are fully read-only**, including technicians and job photos.
 - **New vendors start with the "Suggested vendor radius"** from Settings. Existing vendors keep theirs.
 
+### Added in the full check of 23 December 2026
+- **The customer is told when a vendor who had accepted is replaced**, in every case and not only after a suspension. A vendor they never heard of is replaced silently.
+- **A booking is never offered after its visit time.** It goes to "awaiting vendor", where the customer can move it or get the full refund.
+- **A failed card payment is written in the booking history.** The booking stays unpaid and can be paid again.
+- **The overview warns about emails that failed and timers that are late.** `/api/health` still checks only the API and the database.
+- **A price change can be sent again only if the customer refused it or the vendor withdrew it.**
+- **Payouts have a history**, and cannot be dated in the future.
+- **Types are kept by hand in `hvac-app/lib/types.ts`** instead of generated from an OpenAPI file (Task 14). The browser tests run both projects together, so a mismatch on a tested path fails there.
+
 ## Tasks
 - [x] 1 Project setup
 - [x] 2 Login, OTP, sessions, roles

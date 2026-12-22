@@ -22,6 +22,7 @@ GET /api/admin/cities admin
 GET /api/admin/commission admin
 GET /api/admin/feedback admin
 GET /api/admin/services admin
+GET /api/admin/settlements admin
 GET /api/admin/settings admin
 GET /api/admin/vendor-documents/:id/url admin
 GET /api/admin/vendors admin

@@ -4,12 +4,12 @@ import { WorkflowService } from '../bookings/workflow.service.js'
 import { type Actor, logActivity, SYSTEM } from '../common/activity.js'
 import { bad, conflict, isUuid, notFound } from '../common/errors.js'
 import { rupees } from '../common/money.js'
-import { Clock } from '../common/time.js'
+import { Clock, istDate } from '../common/time.js'
 import { DB, type Db } from '../db/db.js'
 import * as s from '../db/schema.js'
 import { NotificationsService } from '../notifications/notifications.service.js'
 import { GATEWAY, type PaymentGateway } from './gateway.js'
-import { amountDue } from './ledger.js'
+import { amountDue, netPaid } from './ledger.js'
 
 const MAX_TRIES = 8
 @Injectable()
@@ -46,6 +46,7 @@ export class PaymentsService {
       const r = await this.flow.capture({ orderId: p.order_id, paymentId: p.id, amount: p.amount, method: p.method ?? '' })
       if (r !== 'ok') this.log.warn(`Webhook payment ${p.id}: ${r}`)
     }
+    if (e.event === 'payment.failed' && p?.order_id) await this.flow.paymentFailed(p.order_id, String(p.error_description ?? 'No reason given').slice(0, 300))
     // Saved last: if anything above fails, the gateway's retry is processed again.
     if (eventId) await this.db.insert(s.webhookEvents).values({ id: eventId }).onConflictDoNothing()
   }
@@ -63,7 +64,7 @@ export class PaymentsService {
         await tx.update(s.refunds).set({ status: 'processed', gatewayRefundId, processedAt: now, lastError: null, attempts: r.attempts + 1 }).where(eq(s.refunds.id, r.id))
         await logActivity(tx, now, SYSTEM, { action: 'refund processed', bookingId: b.id, note: rupees(r.amount) })
         // Read and write in one statement, so it cannot overwrite a booking change made at the same time.
-        await tx.update(s.bookings).set({ paymentStatus: (b.cancel?.refundPct ?? 0) >= 100 ? 'refunded' : 'partial_refund' }).where(and(eq(s.bookings.id, b.id), eq(s.bookings.paymentStatus, 'refund_pending'), sql`not exists (select 1 from refunds r where r.booking_id = ${b.id} and r.status <> 'processed')`))
+        await tx.update(s.bookings).set({ paymentStatus: (await netPaid(tx, b.id)) <= 0 ? 'refunded' : 'partial_refund' }).where(and(eq(s.bookings.id, b.id), eq(s.bookings.paymentStatus, 'refund_pending'), sql`not exists (select 1 from refunds r where r.booking_id = ${b.id} and r.status <> 'processed')`))
       } catch (e: any) {
         const attempts = r.attempts + 1, failed = attempts >= MAX_TRIES
         this.log.warn(`Refund ${r.id} failed (try ${attempts}): ${e?.message}`)
@@ -92,7 +93,12 @@ export class PaymentsService {
       owedToVendor: this.sum(s.invoices.payout, sql`${open} and ${s.invoices.paymentFlow} = 'A'`), owedToUs: this.sum(s.invoices.commission, sql`${open} and ${s.invoices.paymentFlow} = 'B'`) })
       .from(s.vendors).leftJoin(s.cities, eq(s.cities.id, s.vendors.cityId)).leftJoin(s.invoices, eq(s.invoices.vendorId, s.vendors.id)).where(vendorId ? eq(s.vendors.id, vendorId) : sql`${s.vendors.status} in ('approved','suspended')`).groupBy(s.vendors.id, s.cities.name).orderBy(sql`6 desc`, s.vendors.name)
   }
+  settlements() {
+    return this.db.select({ id: s.settlements.id, vendorId: s.vendors.id, vendor: s.vendors.name, direction: s.settlements.direction, amount: s.settlements.amount, reference: s.settlements.reference, paidOn: s.settlements.paidOn, invoiceCount: s.settlements.invoiceCount, createdAt: s.settlements.createdAt })
+      .from(s.settlements).innerJoin(s.vendors, eq(s.vendors.id, s.settlements.vendorId)).orderBy(desc(s.settlements.createdAt)).limit(1000)
+  }
   async settle(actor: Actor, d: { vendorId: string; direction: 'to_vendor' | 'from_vendor'; amount: number; reference: string; paidOn: string }) {
+    if (d.paidOn > istDate(this.clock.now())) throw bad('The payment date cannot be in the future.', { paidOn: 'Choose today or an earlier date.' })
     return this.db.transaction(async (tx) => {
       const mine = and(eq(s.invoices.vendorId, d.vendorId), eq(s.invoices.paymentFlow, d.direction === 'to_vendor' ? 'A' : 'B'), isNull(s.invoices.settlementId))
       const list = await tx.select().from(s.invoices).where(mine).orderBy(s.invoices.issuedAt).for('update')

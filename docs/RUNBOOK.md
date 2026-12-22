@@ -23,7 +23,7 @@ You need accounts at Render (API and database), Vercel (website), and an email s
 ## 2. Razorpay
 
 1. In the Razorpay dashboard switch to **Test mode** and create API keys. Enter them in Render as `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. Never put them in chat or GitHub.
-2. Add a webhook: `https://YOUR-API/api/payments/webhook`, event `payment.captured`. Choose a long random secret and enter it as `RAZORPAY_WEBHOOK_SECRET`.
+2. Add a webhook: `https://YOUR-API/api/payments/webhook`, events `payment.captured` and `payment.failed`. Choose a long random secret and enter it as `RAZORPAY_WEBHOOK_SECRET`.
 3. Set `PAYMENT_GATEWAY=razorpay`. Make one test payment and one refund, and check both in the Razorpay dashboard.
 
 ## 3. Go live
@@ -48,6 +48,8 @@ You need accounts at Render (API and database), Vercel (website), and an email s
 |---|---|
 | "Need attention" on the admin overview | Open the booking and read the red message. Move it to a vendor, or cancel it with a full refund. |
 | A refund failed | Open the booking and press Retry. The reason is shown there, often a low Razorpay balance. |
+| "Emails failed" on the admin overview | Check `SMTP_URL` and the email account. People may have missed codes and updates. |
+| "Background work is late" | Offers and unpaid bookings are not moving on. Restart the API and read its log. |
 | "Awaiting vendor" | No vendor was free or in range. The system tries again every minute. You can choose a vendor yourself. |
 | Vendors to be paid | Pay from your bank, then record the reference in Commission and payouts. |
 
