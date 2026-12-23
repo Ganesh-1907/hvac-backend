@@ -73,3 +73,7 @@ Plan: `docs/PLAN.md`. Tick a task only when its tests pass and it is pushed.
 - [x] 22 Deployment
 
 **Waiting on the founder:** Razorpay test keys, email account, hosting accounts, final rate card, CA check of invoices. Real Razorpay, real email, S3 storage, the Docker image and real phones are not tested yet.
+
+## Sectors added by admins (23 December 2026)
+- Admins add and edit sectors (name, picture, price multiplier, description) in Services and cities > Sectors. `POST /admin/sectors` is new.
+- The sectors, services and cities in `reference-data.ts` are now only sample data for new databases and tests. The live server skips them while `/var/www/hvac/shared/no-sample-data` exists.

@@ -7,6 +7,7 @@ import { Clock } from '../common/time.js'
 import { zPaise, zText } from '../common/validators.js'
 import { DB, type Db, type Q } from '../db/db.js'
 import * as s from '../db/schema.js'
+import { SECTOR_ICONS } from './reference-data.js'
 
 const pct = z.number().min(0, 'Percentages must be between 0 and 100.').max(100, 'Percentages must be between 0 and 100.')
 const minutes = z.number().int().min(1, 'Enter at least 1 minute.').max(1440)
@@ -20,7 +21,12 @@ export const serviceInput = z.object({
   name: zText('Name'), unit: zText('Unit', 60), price: zPaise, active: z.boolean(), equipment: z.array(zText('Equipment type', 80)).min(1, 'Add at least one equipment type.').max(30),
   sizes: z.record(z.string().min(1).max(30), z.number().positive().max(100)).nullable(), qtyLabel: zText('Quantity label', 80), sectorIds: z.array(z.string()).min(1, 'Choose at least one sector.'),
 })
-export const sectorPatch = z.strictObject({ enabled: z.boolean(), factor: z.number().positive().max(10), description: zText('Description', 300), exclusion: z.string().trim().max(500).nullable() }).partial()
+const sectorFields = z.strictObject({
+  name: zText('Name', 80), short: zText('Short name', 30), icon: z.enum(SECTOR_ICONS), enabled: z.boolean(), factor: z.number().positive('Enter a number above 0.').max(10, 'Enter 10 or less.'),
+  description: zText('Description', 300), exclusion: z.string().trim().max(500).nullable(),
+})
+export const sectorInput = sectorFields.extend({ icon: z.enum(SECTOR_ICONS).default('Building2'), enabled: z.boolean().default(true), factor: sectorFields.shape.factor.default(1), exclusion: sectorFields.shape.exclusion.default(null) })
+export const sectorPatch = sectorFields.partial()
 export const cityInput = z.object({ name: zText('City', 80), state: zText('State', 80), stateCode: z.string().regex(/^\d{2}$/, 'Enter the 2-digit GST state code.'), lat: z.number().min(6).max(38), lng: z.number().min(68).max(98), active: z.boolean().default(true) })
 export const localityInput = z.object({ name: zText('Locality', 80), lat: z.number().min(6).max(38), lng: z.number().min(68).max(98) })
 const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50)
@@ -45,14 +51,28 @@ export class CatalogService {
     })
   }
 
-  sectors() { return this.db.select().from(s.sectors).orderBy(asc(s.sectors.sort)) }
+  sectors() { return this.db.select().from(s.sectors).orderBy(asc(s.sectors.sort), asc(s.sectors.name)) }
   async sector(id: string, q: Q = this.db) {
     const [x] = await q.select().from(s.sectors).where(eq(s.sectors.id, id))
     if (!x) throw notFound('Sector')
     return x
   }
+  private async sectorNameFree(name: string, except?: string) {
+    if ((await this.sectors()).some((x) => x.id !== except && x.name.toLowerCase() === name.toLowerCase())) throw bad('That sector already exists.', { name: 'That sector already exists.' })
+  }
+  async addSector(actor: Actor, input: z.infer<typeof sectorInput>) {
+    await this.sectorNameFree(input.name)
+    const base = slug(input.name) || 'sector', taken = new Set((await this.sectors()).map((x) => x.id))
+    let id = base
+    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
+    const [x] = await this.db.insert(s.sectors).values({ ...input, id, sort: 100 }).onConflictDoNothing().returning()
+    if (!x) throw bad('That sector already exists.', { name: 'That sector already exists.' })
+    await logActivity(this.db, this.clock.now(), actor, { action: 'sector added', note: x.name })
+    return x
+  }
   async updateSector(actor: Actor, id: string, patch: z.infer<typeof sectorPatch>) {
     await this.sector(id)
+    if (patch.name) await this.sectorNameFree(patch.name, id)
     if (Object.keys(patch).length) await this.db.update(s.sectors).set(patch).where(eq(s.sectors.id, id))
     await logActivity(this.db, this.clock.now(), actor, { action: 'sector updated', note: `${id}: ${JSON.stringify(patch)}` })
     return this.sector(id)

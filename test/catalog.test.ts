@@ -60,3 +60,21 @@ test('commission modes', () => {
   expect(commissionPct({ ...S, commissionMode: 'vendor', vendorRates: { v1: 7 } }, b)).toBe(7)
   expect(commissionPct({ ...S, commissionMode: 'vendor' }, b)).toBe(12)
 })
+test('an admin adds a sector, and customers can use it', async () => {
+  const a = await t.admin(), c = await t.customer()
+  const input = { name: 'Schools & colleges', short: 'Schools', description: 'Classrooms and labs.' }
+  await c.post('/api/admin/sectors').send(input).expect(403)
+  const { body: made } = await a.post('/api/admin/sectors').send({ ...input, factor: 1.1 }).expect(201)
+  expect(made).toMatchObject({ id: 'schools-colleges', icon: 'Building2', enabled: true, factor: 1.1, exclusion: null })
+  expect((await a.post('/api/admin/sectors').send({ ...input, name: 'SCHOOLS & COLLEGES' }).expect(400)).body.fields.name).toMatch(/already exists/)
+  // Different names that shorten to the same id both work.
+  expect((await a.post('/api/admin/sectors').send({ ...input, name: 'Schools / colleges' }).expect(201)).body.id).toBe('schools-colleges-2')
+  await a.post('/api/admin/sectors').send({ ...input, name: 'Bad', icon: 'Nope' }).expect(400)
+  await a.post('/api/admin/sectors').send({ name: 'No description', short: 'None' }).expect(400)
+  await a.patch(`/api/admin/sectors/${made.id}`).send({ name: 'Schools / Colleges' }).expect(400)
+  await a.patch(`/api/admin/sectors/${made.id}`).send({ name: 'Schools', icon: 'Factory' }).expect(200)
+  const service = (await a.post('/api/admin/services').send({ name: 'Room AC service', unit: 'per unit', price: 100000, active: true, equipment: ['Split AC'], sizes: null, qtyLabel: 'Number of units', sectorIds: [made.id] }).expect(201)).body
+  expect((await c.get(`/api/sectors/${made.id}/services`).expect(200)).body.map((x: { id: string }) => x.id)).toEqual([service.id])
+  const quote = await c.post('/api/pricing/quote').send({ sectorId: made.id, items: [{ serviceId: service.id, qty: 1, equipment: 'Split AC' }] }).expect(200)
+  expect(JSON.stringify(quote.body)).toContain('110000')
+})

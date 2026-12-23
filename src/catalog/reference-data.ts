@@ -6,7 +6,10 @@ export const DEFAULT_SETTINGS: Settings = {
   freeRescheduleHours: 24, rescheduleFee: 50000, freeCancelHours: 24, lateCancelRefundPct: 50, afterAcceptRefundPct: 80, ratesConfirmed: false,
 }
 
-/** Launch order from the brief: the first five sectors open, the higher-risk three stay closed. */
+/** Pictures the website can draw for a sector (hvac-app/components/sector-icon.tsx). */
+export const SECTOR_ICONS = ['Building2', 'Factory', 'ShoppingBag', 'Hotel', 'Snowflake', 'HeartPulse', 'FlaskConical', 'Server'] as const
+
+/** Sample data for a new database. Admins add and change sectors in the admin panel. Launch order from the brief: the first five sectors open, the higher-risk three stay closed. */
 export const SECTORS = [
   { id: 'industrial', name: 'Industrial & manufacturing', short: 'Industrial', icon: 'Factory', factor: 1, enabled: true, description: 'Factories, plants and warehouses with AHUs, chillers and cooling towers.' },
   { id: 'offices', name: 'Commercial offices & IT parks', short: 'Offices', icon: 'Building2', factor: 1, enabled: true, description: 'Office towers and tech parks running VRF, FCU and central plants.' },

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { actorOf, type CurrentUser, Me, Public, Roles } from '../auth/access.js'
 import { parse } from '../common/errors.js'
 import { SLOTS } from '../common/time.js'
-import { CatalogService, cityInput, localityInput, sectorPatch, serviceInput, settingsPatch } from './catalog.service.js'
+import { CatalogService, cityInput, localityInput, sectorInput, sectorPatch, serviceInput, settingsPatch } from './catalog.service.js'
 import { priceItems } from './pricing.js'
 
 export const zItems = z.array(z.object({
@@ -28,6 +28,7 @@ export class CatalogController {
   @Roles('admin') @Get('admin/services') allServices() { return this.catalog.services() }
   @Roles('admin') @Post('admin/services') addService(@Me() me: CurrentUser, @Body() b: unknown) { return this.catalog.saveService(actorOf(me), null, parse(serviceInput, b)) }
   @Roles('admin') @Patch('admin/services/:id') editService(@Me() me: CurrentUser, @Param('id') id: string, @Body() b: unknown) { return this.catalog.saveService(actorOf(me), id, parse(serviceInput.partial(), b)) }
+  @Roles('admin') @Post('admin/sectors') addSector(@Me() me: CurrentUser, @Body() b: unknown) { return this.catalog.addSector(actorOf(me), parse(sectorInput, b)) }
   @Roles('admin') @Patch('admin/sectors/:id') editSector(@Me() me: CurrentUser, @Param('id') id: string, @Body() b: unknown) { return this.catalog.updateSector(actorOf(me), id, parse(sectorPatch, b)) }
   @Roles('admin') @Get('admin/cities') allCities() { return this.catalog.cities(true) }
   @Roles('admin') @Post('admin/cities') addCity(@Me() me: CurrentUser, @Body() b: unknown) { return this.catalog.addCity(actorOf(me), parse(cityInput, b)) }

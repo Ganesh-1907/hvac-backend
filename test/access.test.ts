@@ -67,6 +67,7 @@ POST /api/admin/bookings/:n/reassign admin
 POST /api/admin/cities admin
 POST /api/admin/cities/:id/localities admin
 POST /api/admin/refunds/:id/retry admin
+POST /api/admin/sectors admin
 POST /api/admin/services admin
 POST /api/admin/settlements admin
 POST /api/admin/vendors/:id/approve admin
