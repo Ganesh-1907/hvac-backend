@@ -77,3 +77,8 @@ Plan: `docs/PLAN.md`. Tick a task only when its tests pass and it is pushed.
 ## Sectors added by admins (23 December 2026)
 - Admins add and edit sectors (name, picture, price multiplier, description) in Services and cities > Sectors. `POST /admin/sectors` is new.
 - The sectors, services and cities in `reference-data.ts` are now only sample data for new databases and tests. The live server skips them while `/var/www/hvac/shared/no-sample-data` exists.
+
+## Phone app, dropdowns and refund messages (23 December 2026)
+- The Android app lives in `hvac-app/android` (Capacitor 9, app id `in.buildyourvision.hvac`). Logins are kept in secure storage, and payments use the native Razorpay screen. There are no push notifications yet.
+- The cancel preview also returns `received` and `feeKept`, so the customer sees how the refund was worked out. The rules did not change.
+- When no vendor is free, the page promises a full refund only if one will be paid. A booking that was moved late keeps its lower refund.

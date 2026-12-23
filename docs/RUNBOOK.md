@@ -71,4 +71,4 @@ You need accounts at Render (API and database), Vercel (website), and an email s
 
 ## 7. Mobile app later
 
-`pnpm build:app` in hvac-app makes the files for Capacitor. Before release: add a secure-storage plugin through `setTokenStore` in `lib/api.ts`, and add `capacitor://localhost,https://localhost` to `ALLOWED_ORIGINS`.
+`pnpm build:app` in hvac-app makes the files for Capacitor. `pnpm app:apk` there makes an Android test app. The backend must have `capacitor://localhost,https://localhost` in `ALLOWED_ORIGINS`. For Google Play you also need a signing key (keep it safe: every update needs the same one), a developer account and a privacy policy. The iPhone app needs a Mac.

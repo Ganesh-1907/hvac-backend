@@ -18,7 +18,7 @@ test.each([['unpaid', false], ['paid', true]])('moving a booking late does not r
   await c.post(`/api/bookings/${n}/reschedule`).send({ date: f.day(9), slot: 1 }).expect(200)
   if (payFee) await f.pay(c, n)
   // The fee itself is not given back.
-  expect(await preview(c, n)).toMatchObject({ pct: 50, amount: before.amount })
+  expect(await preview(c, n)).toMatchObject({ pct: 50, amount: before.amount, paid: before.paid, received: before.paid + (payFee ? 59000 : 0), feeKept: payFee ? 59000 : 0 })
 })
 test('a late move to a slot with no vendor does not raise the refund either', async () => {
   const c = await t.customer(), c2 = await t.customer('c2@test.in'), v = await t.vendor('v@v.in')

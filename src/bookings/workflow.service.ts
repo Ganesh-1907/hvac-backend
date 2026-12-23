@@ -366,7 +366,7 @@ export class WorkflowService {
     if (!rule) rule = pct === 100 ? `${st.freeCancelHours} hours or more before the slot: full refund.` : `${early ? 'A vendor has already accepted' : `Less than ${st.freeCancelHours} hours before the slot`}: ${pct}% refund.`
     if (!paid) rule = 'Nothing has been charged, so there is nothing to refund.'
     // Whole rupees, never more than was paid.
-    return { pct, amount: Math.min(paid, Math.round((paid * pct) / 10000) * 100), paid, rule }
+    return { pct, amount: Math.min(paid, Math.round((paid * pct) / 10000) * 100), paid, received, feeKept: received - paid, rule }
   }
   private async canCustomerCancel(q: Q, b: Booking) {
     return ['unpaid', 'new', 'offered', 'accepted', 'assigned', 'on_the_way', 'awaiting_vendor', 'price_pending'].includes(b.status) || (b.status === 'in_progress' && (await this.latestAdjustment(q, b))?.status === 'rejected')
